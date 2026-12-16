@@ -53,11 +53,14 @@ test('golden: a clean app gets 24k with no findings', { timeout: 180000 }, async
 test('gilt-members: paywall leaks, secrets, code text and weak basics', { timeout: 180000 }, async () => {
   const { report, files } = await run('gilt-members', 'Stillwater');
   const r = rules(report);
-  for (const want of ['paywall-hidden', 'paywall-bundle', 'paywall-api', 'secret', 'code-template', 'code-undefined', 'code-object', 'code-NaN', 'title-generic', 'description', 'og-image', 'no-404', 'privacy', 'no-sw']) {
+  for (const want of ['paywall-hidden', 'paywall-media', 'paywall-bundle', 'paywall-api', 'secret', 'code-template', 'code-undefined', 'code-object', 'code-NaN', 'title-generic', 'description', 'og-image', 'no-404', 'privacy', 'no-sw']) {
     assert.ok(r.has(want), `expected a ${want} finding`);
   }
   assert.equal(report.grade, 'gilt');
   assert.equal(report.cappedBy, 'a paywall leak');
+  // A short paid lesson with a "join" line in the same block is still paid content, not a sales note.
+  assert.ok(report.findings.some((f) => f.rule === 'paywall-hidden' && /Soft eyes|Let your gaze/.test(f.detail)), 'the hidden day 3 lesson is a leak');
+  assert.ok(report.findings.some((f) => f.rule === 'paywall-media' && /day3-soft-eyes\.mp3/.test(f.detail)), 'the hidden paid recording is a leak');
   const secretTypes = report.findings.filter((f) => f.check === 'secrets').map((f) => f.title).sort();
   assert.deepEqual(secretTypes, ['OpenAI API key is visible to everyone', 'Stripe secret key is visible to everyone', 'Supabase service-role key is visible to everyone']);
   const raw = fs.readFileSync(files.json, 'utf8') + fs.readFileSync(files.markdown, 'utf8');

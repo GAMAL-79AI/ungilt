@@ -288,6 +288,9 @@ function watchPage(page, state, pageUrl) {
     if (status < 400) return;
     const type = res.request().resourceType();
     if (type === 'document') return; // pages are judged as links (dead controls)
+    // "Sign in first" is the right answer to a visitor who isn't signed in: a 401, or a 403 from an API.
+    // If the app then breaks, that shows up as a page error, which still counts.
+    if (status === 401 || (status === 403 && (type === 'fetch' || type === 'xhr'))) return;
     noteConsole(state, 'request', `${status} ${res.request().method()} ${res.url()}`, pageUrl, { status, url: res.url() });
   });
   page.on('requestfailed', (req) => {
@@ -450,6 +453,20 @@ async function checkPaywallDom(page, state, shotDir, where) {
       switchedOff: /display:none|visibility:hidden/.test(h.how),
     });
   }
+  for (const m of res.media || []) {
+    const shot = await shotEl(page, state, shotDir, res.marker?.sel, 'paywall');
+    add(state, {
+      check: 'paywall',
+      rule: 'paywall-media',
+      severity: 'critical',
+      title: `Paid ${m.kind === 'video' ? 'video' : 'audio'} is in the page, only hidden`,
+      detail: `The file ${shorten(m.url, 90)} sits in a part marked as paid that is ${m.how}. Anyone can open that address and listen or watch.`,
+      page: url, root: place.root, screen: place.screen,
+      where: m.sel,
+      target: m.url,
+      shot,
+    });
+  }
 }
 
 // Hidden text that Ungilt saw on screen on another screen is a switched-off tab, not a paywall leak.
@@ -490,7 +507,7 @@ async function clickThrough(page, pageUrl, ctx) {
     dialog = false;
   };
   for (let guard = 0; guard < 400; guard++) {
-    const onePage = state.pages.length === 1 && queue.length === 0;
+    const onePage = state.pages.length === 1 && !queue.some((q) => robots.allowed(new URL(q.url).pathname));
     if (clicks >= (onePage ? opts.maxClicksOnePage : opts.maxClicksPerPage) || state.clicks >= opts.maxClicks) break;
     let cands;
     try {
@@ -531,7 +548,9 @@ async function clickThrough(page, pageUrl, ctx) {
       if (result.error) {
         const cover = (result.error.match(/<([^>]{1,80})> (?:from <[^>]*> subtree )?intercepts pointer events/) || [])[1];
         // Only report a real element on top, not the page itself (that happens when Chrome zooms a too-wide page).
-        if (cover && !/^\/?(html|body)\b/i.test(cover)) {
+        // A control cut off inside its own card (a collapsed "read more" block) isn't covered by something else.
+        const clipped = cover ? await page.evaluate(inpage.clippedByOwnBox, next.sel).catch(() => false) : false;
+        if (cover && !clipped && !/^\/?(html|body)\b/i.test(cover)) {
           const shot = await shotEl(page, state, shotDir, next.sel, 'dead-control');
           add(state, { check: 'controls', rule: 'covered', severity: 'medium', title: `“${shorten(next.text || next.tag, 40)}” can’t be tapped: something covers it`, detail: `Another element is on top of it: <${shorten(cover, 70)}>.`, page: pageUrl, where: next.sel, shot });
         }

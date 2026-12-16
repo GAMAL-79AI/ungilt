@@ -6,6 +6,20 @@ export function enumerateControls(args) {
   const dangerRe = new RegExp(danger, 'i');
   const sel = window.__ungiltSelector;
   const q = 'a[href], button, [role=button], [role=tab], [role=menuitem], [role=link], summary, [onclick], input[type=button], input[type=submit], input[type=reset]';
+  // The back of a flip card, turned away, is not on screen even though it has a size.
+  const facingAway = (el) => {
+    let a = el;
+    while (a && a !== document.documentElement && getComputedStyle(a).backfaceVisibility !== 'hidden') a = a.parentElement;
+    if (!a || a === document.documentElement) return false;
+    let sign = 1;
+    for (let b = a; b && b !== document.documentElement; b = b.parentElement) {
+      const t = getComputedStyle(b).transform;
+      if (!t || t === 'none') continue;
+      const m = t.match(/matrix(3d)?\(([^)]+)\)/);
+      if (m && parseFloat(m[2].split(',')[0]) < 0) sign = -sign;
+    }
+    return sign < 0;
+  };
   const out = [];
   const seenEls = new Set();
   for (const el of document.querySelectorAll(q)) {
@@ -16,7 +30,7 @@ export function enumerateControls(args) {
     seenEls.add(el);
     const r = el.getBoundingClientRect();
     const visible = r.width > 0 && r.height > 0 && (el.checkVisibility ? el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) : true);
-    if (!visible) continue;
+    if (!visible || facingAway(el)) continue;
     const label = (el.innerText || el.getAttribute('aria-label') || el.getAttribute('title') || el.value || el.querySelector('img[alt]')?.alt || '').replace(/\s+/g, ' ').trim().slice(0, 80);
     const rawHref = el.tagName === 'A' ? (el.getAttribute('href') || '').trim() : '';
     const emptyHref = el.tagName === 'A' && /^(#|javascript:\s*(void\(0\))?;?)?$/i.test(rawHref);
@@ -291,6 +305,22 @@ export function paywallDom() {
     }
     return false;
   };
+  // A locked feature's sales note ("Your plan is private to you. Join to begin. See membership") is not
+  // paid content. Take away headings, buttons, links and sentences that sell; what is left is the content.
+  const salesRe = /\b(join|sign ?up|sign ?in|log ?in|subscribe|subscription|membership|members?\b|member[- ]only|unlock|upgrade|premium|vip|plans?\b|pricing|price|trial|buy|purchase|get access|private to you|only for|available (?:to|for|on)|held for|is locked|locked|see (?:the )?(?:plans?|membership|pricing))\b/i;
+  const contentLeft = (el) => {
+    const clone = el.cloneNode(true);
+    clone.querySelectorAll('h1,h2,h3,h4,h5,h6,button,a,[role=button],label,small').forEach((x) => x.remove());
+    clone.querySelectorAll('p,li,div,blockquote,dd,dt,td,section,article,span').forEach((b) => b.append('\n'));
+    return (clone.textContent || '')
+      .split(/(?<=[.!?])\s+|\n+/)
+      .map((t) => t.replace(/\s+/g, ' ').trim())
+      .filter(Boolean)
+      .filter((s) => !salesRe.test(s))
+      .join(' ')
+      .trim();
+  };
+  const isTeaser = (el, text) => text.length < 900 && salesRe.test(text) && contentLeft(el).length < 160;
   const cands = [];
   for (const el of document.body.querySelectorAll('*')) {
     if (el.closest('script,style,noscript,template,svg,nav,header,footer,dialog,[role=dialog],[aria-modal=true]')) continue;
@@ -301,11 +331,28 @@ export function paywallDom() {
     const how = hiddenHow(el);
     if (!how) continue;
     if (!marker && !flagged(el)) continue;
+    if (isTeaser(el, text)) continue;
     cands.push({ el, sel: sel(el), how, chars: text.length, start: text.split(' ').slice(0, 9).join(' ') });
   }
   // keep the innermost: drop candidates that contain another candidate with most of the text
   const keep = cands.filter((c) => !cands.some((d) => d !== c && c.el.contains(d.el) && d.chars > c.chars * 0.7));
-  return { marker, hidden: keep.slice(0, 5).map(({ el, ...rest }) => rest) };
+  // Paid audio or video: a recording whose file address sits in the page inside a hidden part marked as paid.
+  // (A free recording in a switched-off tab is not this: the part must be marked paid, locked, premium or the like.)
+  const media = [];
+  for (const m of document.body.querySelectorAll('audio, video, source')) {
+    const src = m.getAttribute('src') || m.getAttribute('data-src') || '';
+    if (!src || /^(blob:|data:)/.test(src)) continue;
+    const owner = m.tagName === 'SOURCE' ? m.parentElement : m;
+    const how = hiddenHow(owner);
+    if (!how || !flagged(owner)) continue;
+    let url = src;
+    try {
+      url = new URL(src, location.href).href;
+    } catch {}
+    if (media.some((x) => x.url === url)) continue;
+    media.push({ sel: sel(owner), how, url, kind: (owner.tagName || 'audio').toLowerCase() });
+  }
+  return { marker, hidden: keep.slice(0, 5).map(({ el, ...rest }) => rest), media: media.slice(0, 5) };
 }
 
 export function pageFacts() {
@@ -363,4 +410,36 @@ export function screenSig() {
     label = text.slice(0, 40);
   }
   return { key, label, text: (document.body?.innerText || '').replace(/\s+/g, ' ').trim() };
+}
+
+// Is the control hidden by one of its own containers (cut off by a collapsed card), not by an overlay?
+export function clippedByOwnBox(selector) {
+  // The back of a flip card, turned away, is not on screen even though it has a size.
+  const facingAway = (el) => {
+    let a = el;
+    while (a && a !== document.documentElement && getComputedStyle(a).backfaceVisibility !== 'hidden') a = a.parentElement;
+    if (!a || a === document.documentElement) return false;
+    let sign = 1;
+    for (let b = a; b && b !== document.documentElement; b = b.parentElement) {
+      const t = getComputedStyle(b).transform;
+      if (!t || t === 'none') continue;
+      const m = t.match(/matrix(3d)?\(([^)]+)\)/);
+      if (m && parseFloat(m[2].split(',')[0]) < 0) sign = -sign;
+    }
+    return sign < 0;
+  };
+  const el = document.querySelector(selector);
+  if (!el) return false;
+  if (facingAway(el)) return true;
+  el.scrollIntoView({ block: 'center', inline: 'nearest' });
+  const r = el.getBoundingClientRect();
+  const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+  if (hit && hit !== el && !el.contains(hit) && hit.contains(el)) return true;
+  for (let a = el.parentElement; a && a !== document.body; a = a.parentElement) {
+    const cs = getComputedStyle(a);
+    if (!/hidden|clip|auto|scroll/.test(cs.overflow + cs.overflowY)) continue;
+    const b = a.getBoundingClientRect();
+    if (r.top >= b.bottom - 2 || r.bottom <= b.top + 2) return true;
+  }
+  return false;
 }

@@ -2,6 +2,7 @@
 
 export const FIXES = {
   'paywall-hidden': 'Don’t send paid text to the page and hide it. Keep it on the server and send it only after the server has checked that this person paid (a server function or a database rule such as Supabase Row Level Security).',
+  'paywall-media': 'Don’t put paid recordings in the page. Give the file only to members who paid, through an address that checks who is asking and runs out (a signed, short-lived link).',
   'paywall-bundle': 'Take paid content out of the app’s code. Store it in a database table that only paying members can read, and load it after sign-in.',
   'paywall-source': 'Remove paid content from the page source. Render it only for signed-in members who paid, on the server.',
   'paywall-api': 'Make this API check who is asking. Anyone without a paid membership should get the title and a teaser, never the full text (for Supabase: turn on Row Level Security with a rule for paid members).',

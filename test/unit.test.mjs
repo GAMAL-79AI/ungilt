@@ -61,11 +61,22 @@ test('grade: karats follow the score; a critical leak caps at gilt', () => {
   assert.equal(new Set(many.topFixes.map((t) => t.check)).size, 3, 'top fixes come from different checks');
 });
 
-test('coverage: says how much was seen and warns when only one page was reached', () => {
-  const one = coverageOf(1, 7);
+test('coverage: says how much was seen and warns only when one screen was seen', () => {
+  const one = coverageOf(1, 1, 7);
   assert.equal(one.said, '1 page and 7 taps');
-  assert.match(one.warning, /only the first page/);
-  const many = coverageOf(4, 8);
+  assert.match(one.warning, /only the first screen/);
+  const screens = coverageOf(1, 6, 40);
+  assert.equal(screens.said, '1 page, 6 screens and 40 taps');
+  assert.equal(screens.warning, null);
+  const many = coverageOf(4, 4, 8);
   assert.equal(many.said, '4 pages and 8 taps');
   assert.equal(many.warning, null);
+});
+
+test('fix first: one per check, then filled up to three', () => {
+  const f = (check, severity, title) => ({ check, severity, rule: title, title, fix: 'f' });
+  const g = grade([f('basics', 'medium', 'a'), f('basics', 'medium', 'b'), f('basics', 'medium', 'c'), f('basics', 'medium', 'd')]);
+  assert.equal(g.topFixes.length, 3);
+  const mixed = grade([f('basics', 'medium', 'a'), f('basics', 'medium', 'b'), f('phone', 'low', 'c')]);
+  assert.deepEqual(mixed.topFixes.map((x) => x.check).sort(), ['basics', 'basics', 'phone']);
 });

@@ -266,10 +266,14 @@ export function paywallDom() {
     break;
   }
   const hiddenHow = (el) => {
+    // A switched-off screen first: a fade inside it is stuck at its start, which is not a hiding trick.
     for (let a = el; a && a !== document.documentElement; a = a.parentElement) {
       const cs = getComputedStyle(a);
       if (cs.display === 'none') return 'hidden with display:none';
       if (cs.visibility === 'hidden') return 'hidden with visibility:hidden';
+    }
+    for (let a = el; a && a !== document.documentElement; a = a.parentElement) {
+      const cs = getComputedStyle(a);
       if (parseFloat(cs.opacity) < 0.15) return 'made see-through (opacity)';
       if (/blur\(/.test(cs.filter)) return 'blurred';
       if (cs.color && /rgba\(.*,\s*0\)$/.test(cs.color) && a === el) return 'see-through text';
@@ -334,4 +338,29 @@ export function unhighlight(selector) {
   el.style.outline = el.getAttribute('data-ungilt-outline') || '';
   el.style.outlineOffset = '';
   el.removeAttribute('data-ungilt-outline');
+}
+
+// What screen is showing? Apps that switch screens with buttons keep the same address,
+// so the screen is told apart by its headings (or, without headings, by its opening text).
+// Bars, menus and open sheets are left out, so the same screen gives the same answer.
+export function screenSig() {
+  const skip = 'nav, header, footer, [role="navigation"], [role="tablist"], [role="dialog"], [aria-modal="true"], dialog';
+  const shown = (el) => {
+    if (el.closest(skip)) return false;
+    const r = el.getBoundingClientRect();
+    const s = getComputedStyle(el);
+    return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none';
+  };
+  const heads = [...document.querySelectorAll('h1, h2, [role="heading"]')].filter(shown).map((h) => h.innerText.replace(/\s+/g, ' ').trim()).filter(Boolean).slice(0, 4);
+  let label = heads[0] || '';
+  let key = heads.join(' | ');
+  if (!key) {
+    const root = document.querySelector('main') || document.body;
+    const clone = root.cloneNode(true);
+    clone.querySelectorAll(skip).forEach((n) => n.remove());
+    const text = (clone.innerText || clone.textContent || '').replace(/\s+/g, ' ').trim();
+    key = text.slice(0, 160);
+    label = text.slice(0, 40);
+  }
+  return { key, label, text: (document.body?.innerText || '').replace(/\s+/g, ' ').trim() };
 }

@@ -14,7 +14,8 @@ const AGENT = `Ungilt/${VERSION}`;
 const DANGER = '\\b(pay|buy|purchase|checkout|check out|order|subscribe|upgrade|delete|remove|erase|destroy|post|publish|send|submit|log ?out|sign ?out|unsubscribe|cancel|donate|tip|book now|reserve|confirm|transfer|withdraw)\\b';
 const GENERIC_TITLES = /^(vite \+ react( \+ ts)?|vite app|react app|create next app|next\.js app|document|untitled|my app|my v0 project|lovable( app)?|bolt( app)?|replit( app)?|index|home|app)$/i;
 
-const DEFAULTS = { maxPages: 12, maxClicksPerPage: 30, maxClicks: 150, maxLinkChecks: 60, timeout: 20000, out: 'ungilt-report', name: null };
+// An app that is one page (screens switched by buttons) gets more taps, since nothing else will use them.
+const DEFAULTS = { maxPages: 12, maxClicksPerPage: 30, maxClicksOnePage: 80, maxScreensPerPage: 15, maxClicks: 150, maxLinkChecks: 60, timeout: 20000, out: 'ungilt-report', name: null };
 
 export async function audit(startUrl, options = {}) {
   const opts = { ...DEFAULTS, ...Object.fromEntries(Object.entries(options).filter(([, v]) => v !== undefined)) };
@@ -45,6 +46,8 @@ export async function audit(startUrl, options = {}) {
     links: [],
     consoleSeen: new Map(),
     clicks: 0,
+    screens: 0,
+    hiddenPaid: [],
     linkChecks: new Map(),
     pageShots: new Map(),
     shotCount: 0,
@@ -114,7 +117,8 @@ export async function audit(startUrl, options = {}) {
         await page.close();
         continue;
       }
-      const record = { url, status, from, clicks: 0 };
+      const record = { url, status, from, clicks: 0, screens: 1 };
+      state.screens++;
       state.pages.push(record);
       if (status >= 400) {
         if (!from) {
@@ -145,10 +149,11 @@ export async function audit(startUrl, options = {}) {
         if (!l.sameSite) state.external.add(new URL(l.href).host);
       }
 
+      await settleAnimations(page);
       await checkCodeText(page, state, shotDir, url, 'phone');
       await checkPhone(page, state, shotDir, url);
       await checkPaywallDom(page, state, shotDir, url);
-      record.clicks = await clickThrough(page, url, { state, opts, origin, robots, phone, shotDir, queue, queued, log });
+      record.clicks = await clickThrough(page, url, { state, opts, origin, robots, phone, shotDir, queue, queued, log, record });
       await page.close().catch(() => {});
     }
 
@@ -187,6 +192,7 @@ export async function audit(startUrl, options = {}) {
     // ---------- Data checks: page source, scripts and API answers ----------
     log(`Reading ${state.bodies.size} scripts, pages and API answers`);
     checkSecrets(state);
+    settleHiddenPaid(state);
     checkPaywallData(state);
     finishConsole(state);
   } finally {
@@ -213,7 +219,7 @@ export async function audit(startUrl, options = {}) {
     },
     skipped: dedupeSkipped(state.skipped),
     blocked: state.blocked.slice(0, 30).map(({ method, url }) => ({ method, url })),
-    coverage: coverageOf(state.pages.length, state.clicks),
+    coverage: coverageOf(state.pages.length, state.screens, state.clicks),
     notes: state.notes,
     limits: { maxPages: opts.maxPages, maxClicksPerPage: opts.maxClicksPerPage, maxClicks: opts.maxClicks, maxLinkChecks: opts.maxLinkChecks },
   };
@@ -221,13 +227,15 @@ export async function audit(startUrl, options = {}) {
 }
 
 // Say plainly how much was seen, so a grade never looks wider than the check behind it.
-export function coverageOf(pages, clicks) {
-  const said = `${pages} page${pages === 1 ? '' : 's'} and ${clicks} tap${clicks === 1 ? '' : 's'}`;
+export function coverageOf(pages, screens, clicks) {
+  screens = Math.max(screens, pages);
+  const n = (k, word) => `${k} ${word}${k === 1 ? '' : 's'}`;
+  const said = screens > pages ? `${n(pages, 'page')}, ${n(screens, 'screen')} and ${n(clicks, 'tap')}` : `${n(pages, 'page')} and ${n(clicks, 'tap')}`;
   const warning =
-    pages === 1
-      ? 'Ungilt reached only the first page. If the app moves between screens with buttons instead of links, or the rest sits behind a sign-in, those screens were not checked, so this grade covers the first page only.'
+    screens === 1
+      ? 'Ungilt saw only the first screen: no link or button led anywhere new. If the rest of the app sits behind a sign-in or a form, it was not checked, so this grade covers the first screen only.'
       : null;
-  return { pages, clicks, said, warning };
+  return { pages, screens, clicks, said, warning };
 }
 
 async function launch() {
@@ -299,6 +307,13 @@ function noteConsole(state, kind, text, pageUrl, extra = {}) {
   state.consoleSeen.set(key, { kind, text, page: pageUrl, count: 1, ...extra });
 }
 
+// Fades and slide-ins leave text see-through for a moment: wait for them (up to 3 s) before judging what is hidden.
+async function settleAnimations(page) {
+  await page
+    .evaluate(() => Promise.race([Promise.all(document.getAnimations().filter((a) => a.effect?.getTiming?.().iterations !== Infinity).map((a) => a.finished.catch(() => {}))), new Promise((r) => setTimeout(r, 3000))]))
+    .catch(() => {});
+}
+
 async function settle(page) {
   try {
     await page.waitForLoadState('networkidle', { timeout: 4000 });
@@ -309,7 +324,10 @@ async function settle(page) {
 function add(state, f) {
   f.fix = f.fix || FIXES[f.rule] || '';
   // The same problem on several pages (common in single-page apps) is one finding, listed once.
-  const same = state.findings.find((x) => x.check === f.check && x.rule === f.rule && x.where === f.where && x.title === f.title);
+  // A problem found again on another screen of the same page is the same finding, not a new one.
+  const same = f.screen
+    ? state.findings.find((x) => x.check === f.check && x.rule === f.rule && (x.root || x.page) === f.root)
+    : state.findings.find((x) => x.check === f.check && x.rule === f.rule && x.where === f.where && x.title === f.title);
   if (same) {
     if (f.page && f.page !== same.page) (same.alsoOn ||= []).includes(f.page) || same.alsoOn.push(f.page);
     return;
@@ -341,7 +359,9 @@ async function shotEl(page, state, shotDir, selector, label) {
 
 // ---------- checks ----------
 
-async function checkCodeText(page, state, shotDir, url, size) {
+async function checkCodeText(page, state, shotDir, where, size) {
+  const place = placeOf(where);
+  const url = place.page;
   let hits = [];
   try {
     hits = await page.evaluate(inpage.codeText);
@@ -358,14 +378,16 @@ async function checkCodeText(page, state, shotDir, url, size) {
       severity: h.rule === 'null' || h.rule === 'NaN' ? 'medium' : 'high',
       title: `Shows ${what} on screen`,
       detail: `People see “${shorten(h.context, 90)}” (${size} size).`,
-      page: url,
+      page: url, root: place.root, screen: place.screen,
       where: h.sel,
       shot,
     });
   }
 }
 
-async function checkPhone(page, state, shotDir, url) {
+async function checkPhone(page, state, shotDir, where) {
+  const place = placeOf(where);
+  const url = place.page;
   let fit;
   try {
     fit = await page.evaluate(inpage.phoneFit);
@@ -374,19 +396,19 @@ async function checkPhone(page, state, shotDir, url) {
   }
   if (!fit.viewportMeta) {
     const shot = await shotPage(page, state, shotDir, 'phone');
-    add(state, { check: 'phone', rule: 'viewport-meta', severity: 'high', title: 'No viewport tag, so phones show a shrunken desktop page', detail: 'The page has no <meta name="viewport">.', page: url, where: 'head', shot });
+    add(state, { check: 'phone', rule: 'viewport-meta', severity: 'high', title: 'No viewport tag, so phones show a shrunken desktop page', detail: 'The page has no <meta name="viewport">.', page: url, root: place.root, screen: place.screen, where: 'head', shot });
   }
   if (fit.overflow) {
     const shot = await shotEl(page, state, shotDir, fit.culprits[0]?.sel, 'phone');
-    add(state, { check: 'phone', rule: 'overflow', severity: 'high', title: 'Scrolls sideways on a phone', detail: `The page is ${fit.overflow}px wide on a ${fit.width}px phone.${fit.culprits.length ? ' Too wide: ' + fit.culprits.map((c) => `\`${c.sel}\` (${c.width}px)`).join(', ') + '.' : ''}`, page: url, where: fit.culprits[0]?.sel || url, shot });
+    add(state, { check: 'phone', rule: 'overflow', severity: 'high', title: 'Scrolls sideways on a phone', detail: `The page is ${fit.overflow}px wide on a ${fit.width}px phone.${fit.culprits.length ? ' Too wide: ' + fit.culprits.map((c) => `\`${c.sel}\` (${c.width}px)`).join(', ') + '.' : ''}`, page: url, root: place.root, screen: place.screen, where: fit.culprits[0]?.sel || url, shot });
   }
   if (fit.smallTextCount) {
     const shot = await shotEl(page, state, shotDir, fit.smallText[0]?.sel, 'phone');
-    add(state, { check: 'phone', rule: 'small-text', severity: fit.smallTextCount > 5 ? 'medium' : 'low', title: `${fit.smallTextCount} text ${fit.smallTextCount === 1 ? 'block is' : 'blocks are'} smaller than 12 px`, detail: fit.smallText.map((t) => `\`${t.sel}\` ${t.size}px “${shorten(t.text, 30)}”`).join('; '), page: url, where: fit.smallText[0]?.sel, shot });
+    add(state, { check: 'phone', rule: 'small-text', severity: fit.smallTextCount > 5 ? 'medium' : 'low', title: `${fit.smallTextCount} text ${fit.smallTextCount === 1 ? 'block is' : 'blocks are'} smaller than 12 px`, detail: fit.smallText.map((t) => `\`${t.sel}\` ${t.size}px “${shorten(t.text, 30)}”`).join('; '), page: url, root: place.root, screen: place.screen, where: fit.smallText[0]?.sel, shot });
   }
   if (fit.smallTapCount) {
     const shot = await shotEl(page, state, shotDir, fit.smallTaps[0]?.sel, 'phone');
-    add(state, { check: 'phone', rule: 'small-taps', severity: fit.smallTapCount > 5 ? 'medium' : 'low', title: `${fit.smallTapCount} tap ${fit.smallTapCount === 1 ? 'target is' : 'targets are'} smaller than 44 px`, detail: fit.smallTaps.map((t) => `\`${t.sel}\` ${t.w}×${t.h} “${shorten(t.text, 24)}”`).join('; '), page: url, where: fit.smallTaps[0]?.sel, shot });
+    add(state, { check: 'phone', rule: 'small-taps', severity: fit.smallTapCount > 5 ? 'medium' : 'low', title: `${fit.smallTapCount} tap ${fit.smallTapCount === 1 ? 'target is' : 'targets are'} smaller than 44 px`, detail: fit.smallTaps.map((t) => `\`${t.sel}\` ${t.w}×${t.h} “${shorten(t.text, 24)}”`).join('; '), page: url, root: place.root, screen: place.screen, where: fit.smallTaps[0]?.sel, shot });
   }
   let covered = [];
   try {
@@ -397,12 +419,14 @@ async function checkPhone(page, state, shotDir, url) {
     if (c.where === 'bottom') await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
     await sleep(150);
     const shot = await shotPage(page, state, shotDir, 'phone');
-    add(state, { check: 'phone', rule: 'under-bar', severity: 'high', title: `Content stays hidden under the ${c.where === 'bottom' ? 'bottom' : 'top'} bar`, detail: `Even scrolled all the way, ${covered.map((x) => `\`${x.sel}\`${x.text ? ' “' + shorten(x.text, 30) + '”' : ''}`).join(', ')} ${covered.length === 1 ? 'is' : 'are'} under \`${c.bar}\`.`, page: url, where: c.sel, shot });
+    add(state, { check: 'phone', rule: 'under-bar', severity: 'high', title: `Content stays hidden under the ${c.where === 'bottom' ? 'bottom' : 'top'} bar`, detail: `Even scrolled all the way, ${covered.map((x) => `\`${x.sel}\`${x.text ? ' “' + shorten(x.text, 30) + '”' : ''}`).join(', ')} ${covered.length === 1 ? 'is' : 'are'} under \`${c.bar}\`.`, page: url, root: place.root, screen: place.screen, where: c.sel, shot });
     await page.evaluate(() => window.scrollTo(0, 0)).catch(() => {});
   }
 }
 
-async function checkPaywallDom(page, state, shotDir, url) {
+async function checkPaywallDom(page, state, shotDir, where) {
+  const place = placeOf(where);
+  const url = place.page;
   let res;
   try {
     res = await page.evaluate(inpage.paywallDom);
@@ -412,23 +436,41 @@ async function checkPaywallDom(page, state, shotDir, url) {
   for (const h of res.hidden) {
     const visibleSel = h.how === 'blurred' || h.how.startsWith('cut off') ? h.sel : res.marker?.sel;
     const shot = await shotEl(page, state, shotDir, visibleSel, 'paywall');
-    add(state, {
+    // Decided at the end: a tab or screen that is only switched off was maybe seen on screen already.
+    state.hiddenPaid.push({
       check: 'paywall',
       rule: 'paywall-hidden',
       severity: 'critical',
       title: 'Paid text is in the page, only hidden',
       detail: `${h.chars} characters starting “${shorten(h.start, 80)}” are ${h.how}. Anyone can read them with View Source or by turning off one CSS rule.${res.marker ? ` The page says “${shorten(res.marker.text, 50)}”.` : ''}`,
-      page: url,
+      page: url, root: place.root, screen: place.screen,
       where: h.sel,
       shot,
       prose: h.start,
+      switchedOff: /display:none|visibility:hidden/.test(h.how),
     });
   }
 }
 
+// Hidden text that Ungilt saw on screen on another screen is a switched-off tab, not a paywall leak.
+// (Blurred, cut-off or see-through text still reads as text, so only switched-off text is let go.)
+function settleHiddenPaid(state) {
+  const norm = (t) => String(t || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+  const seen = norm(state.visibleText.join(' \n '));
+  for (const f of state.hiddenPaid) {
+    const { switchedOff, ...finding } = f;
+    if (switchedOff && norm(f.prose).length >= 12 && seen.includes(norm(f.prose))) continue;
+    add(state, finding);
+  }
+}
+
 async function clickThrough(page, pageUrl, ctx) {
-  const { state, opts, origin, robots, shotDir, queue, queued } = ctx;
+  const { state, opts, origin, robots, shotDir, queue, queued, record } = ctx;
   const seen = new Set();
+  const screens = new Set();
+  try {
+    screens.add((await page.evaluate(inpage.screenSig)).key);
+  } catch {}
   let clicks = 0;
   let reqCount = 0;
   page.on('request', () => reqCount++);
@@ -448,7 +490,8 @@ async function clickThrough(page, pageUrl, ctx) {
     dialog = false;
   };
   for (let guard = 0; guard < 400; guard++) {
-    if (clicks >= opts.maxClicksPerPage || state.clicks >= opts.maxClicks) break;
+    const onePage = state.pages.length === 1 && queue.length === 0;
+    if (clicks >= (onePage ? opts.maxClicksOnePage : opts.maxClicksPerPage) || state.clicks >= opts.maxClicks) break;
     let cands;
     try {
       cands = await page.evaluate(inpage.enumerateControls, { origin, danger: DANGER });
@@ -517,9 +560,34 @@ async function clickThrough(page, pageUrl, ctx) {
         where: next.sel,
         shot,
       });
+    } else if (screens.size < opts.maxScreensPerPage) {
+      // A tap that changed the screen without a new address: check the new screen like a page.
+      let sig = null;
+      try {
+        sig = await page.evaluate(inpage.screenSig);
+      } catch {}
+      if (sig && sig.key && !screens.has(sig.key)) {
+        screens.add(sig.key);
+        state.screens++;
+        if (record) record.screens++;
+        state.visibleText.push(sig.text);
+        if (sig.label !== ctx.lastScreenLabel) ctx.log?.(`Checking the “${shorten(sig.label || 'new', 40)}” screen`);
+        ctx.lastScreenLabel = sig.label;
+        await settleAnimations(page);
+        const where = { url: pageUrl, screen: sig.label || `screen ${screens.size}` };
+        await checkCodeText(page, state, shotDir, where, 'phone');
+        await checkPhone(page, state, shotDir, where);
+        await checkPaywallDom(page, state, shotDir, where);
+      }
     }
   }
   return clicks;
+}
+
+// Page checks take a page address, or { url, screen } for a screen reached by a tap.
+function placeOf(where) {
+  if (typeof where === 'string') return { page: where };
+  return { page: `${where.url} (“${shorten(where.screen, 40)}” screen)`, root: where.url, screen: true };
 }
 
 // emptyHref: a link to "#" or javascript:void(0). Jumping to the top of the page is not "doing something".

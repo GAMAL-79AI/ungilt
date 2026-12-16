@@ -85,7 +85,7 @@ export function cardHtml(report) {
   <div class="mark"><span>${esc(report.grade)}</span></div>
   <div class="name">${esc(cut(report.name, 40))}</div>
   <div class="verdict">${verdict}</div>
-  <div class="score">Score ${report.score} of 100${report.coverage ? ` · ${esc(report.coverage.warning ? 'first page only' : report.coverage.said)}` : ''}</div>
+  <div class="score">Score ${report.score} of 100${report.coverage ? ` · ${esc(report.coverage.warning ? 'first screen only' : report.coverage.said)}` : ''}</div>
   <div class="by">Checked with <b>Ungilt</b> · by 79 Elements</div>
 </div>
 <div class="right">

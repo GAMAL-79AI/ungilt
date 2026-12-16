@@ -37,19 +37,25 @@ export function grade(findings) {
   const blockers = findings.filter((f) => f.severity === 'critical' && (f.check === 'paywall' || f.check === 'secrets'));
   let cappedBy = null;
   if (blockers.length && g !== 'gilt') {
-    cappedBy = blockers[0].check === 'paywall' ? 'a paywall leak' : 'an exposed secret';
+    cappedBy = blockers.some((b) => b.check === 'paywall') ? 'a paywall leak' : 'an exposed secret';
     g = 'gilt';
   }
   const sorted = [...findings].sort((a, b) => impact(b) - impact(a) || SEVERITY_ORDER.indexOf(a.severity) - SEVERITY_ORDER.indexOf(b.severity));
-  const topFixes = [];
+  // One fix per check first, so the top three cover different problems; then fill up to three.
+  const picked = [];
   const used = new Set();
   for (const f of sorted) {
-    const key = f.check; // one fix per check, so the top three cover different problems
-    if (used.has(key)) continue;
-    used.add(key);
-    topFixes.push({ check: f.check, label: CHECKS.find((c) => c.id === f.check).label, title: f.title, fix: f.fix, severity: f.severity });
-    if (topFixes.length === 3) break;
+    if (picked.length === 3) break;
+    if (used.has(f.check)) continue;
+    used.add(f.check);
+    picked.push(f);
   }
+  for (const f of sorted) {
+    if (picked.length === 3) break;
+    if (!picked.includes(f)) picked.push(f);
+  }
+  picked.sort((a, b) => sorted.indexOf(a) - sorted.indexOf(b));
+  const topFixes = picked.map((f) => ({ check: f.check, label: CHECKS.find((c) => c.id === f.check).label, title: f.title, fix: f.fix, severity: f.severity }));
   return {
     grade: g,
     score,

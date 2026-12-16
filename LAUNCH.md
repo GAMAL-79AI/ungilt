@@ -24,7 +24,7 @@ Today we're open-sourcing Ungilt, a free tool that shows what's underneath.
 **2/**
 It opens your app in a real browser at phone and computer size, taps every button and link it can reach, and reads what your app sends to every visitor.
 
-Then it grades it like gold: 24k, 18k, 14k, 9k, or gilt.
+Then it grades it like gold: 24k, 22k, 18k, 14k, 9k, or gilt.
 
 **3/**
 We built three test apps to prove it works.

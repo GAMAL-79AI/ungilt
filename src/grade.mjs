@@ -15,8 +15,10 @@ export const POINTS = { critical: 100, high: 25, medium: 10, low: 4 };
 const SEVERITY_ORDER = ['critical', 'high', 'medium', 'low'];
 
 // Karats are parts of gold out of 24. A score of 75 is 18 parts in 24: 18k.
+// 22k is the jeweler's grade between solid gold and 18k, so a 92 isn't dropped to 18k.
 export const GRADES = [
   { grade: '24k', minKarats: 23 },
+  { grade: '22k', minKarats: 22 },
   { grade: '18k', minKarats: 18 },
   { grade: '14k', minKarats: 14 },
   { grade: '9k', minKarats: 9 },

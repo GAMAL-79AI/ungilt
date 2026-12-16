@@ -5,6 +5,7 @@ import { chromium } from 'playwright';
 
 const METAL = {
   '24k': { hi: '#f6dc8a', mid: '#e2b84f', lo: '#a9802c' },
+  '22k': { hi: '#f3d785', mid: '#dbb04c', lo: '#a27b2b' },
   '18k': { hi: '#efd07e', mid: '#d4a748', lo: '#9a742a' },
   '14k': { hi: '#e3c38a', mid: '#c49a57', lo: '#8c6a37' },
   '9k': { hi: '#d4bc95', mid: '#aa8c62', lo: '#77603f' },
@@ -84,7 +85,7 @@ export function cardHtml(report) {
   <div class="mark"><span>${esc(report.grade)}</span></div>
   <div class="name">${esc(cut(report.name, 40))}</div>
   <div class="verdict">${verdict}</div>
-  <div class="score">Score ${report.score} of 100</div>
+  <div class="score">Score ${report.score} of 100${report.coverage ? ` · ${esc(report.coverage.warning ? 'first page only' : report.coverage.said)}` : ''}</div>
   <div class="by">Checked with <b>Ungilt</b> · by 79 Elements</div>
 </div>
 <div class="right">

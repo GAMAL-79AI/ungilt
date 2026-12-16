@@ -4,6 +4,7 @@ import { parseRobots } from '../src/robots.mjs';
 import { scanSecrets } from '../src/checks/secrets.mjs';
 import { scanPaidContent } from '../src/checks/paywall-data.mjs';
 import { grade } from '../src/grade.mjs';
+import { coverageOf } from '../src/audit.mjs';
 import { FAKE } from '../fixtures/serve.mjs';
 
 test('robots.txt: longest rule wins, ungilt group beats *', () => {
@@ -42,9 +43,13 @@ test('paid content: prose next to a paid flag is found, free or short text is no
 test('grade: karats follow the score; a critical leak caps at gilt', () => {
   assert.equal(grade([]).grade, '24k');
   const f = (check, severity) => ({ check, severity, rule: 'x', title: 't', fix: 'f' });
-  // paywall weight 20, lose 25 → score 95 → 22.8 karats → 18k
-  assert.equal(grade([f('paywall', 'high')]).grade, '18k');
+  // paywall weight 20, lose 25 → score 95 → 22.8 karats → 22k
+  assert.equal(grade([f('paywall', 'high')]).grade, '22k');
   assert.equal(grade([f('paywall', 'high')]).score, 95);
+  // controls weight 15, lose 50 → score 93 → 22.3 karats → still 22k, not 18k
+  assert.equal(grade([f('controls', 'high'), f('controls', 'high')]).grade, '22k');
+  // controls lose 100 → score 85 → 20.4 karats → 18k
+  assert.equal(grade([f('controls', 'critical')]).grade, '18k');
   const capped = grade([f('secrets', 'critical')]);
   assert.equal(capped.score, 85);
   assert.equal(capped.grade, 'gilt');
@@ -54,4 +59,13 @@ test('grade: karats follow the score; a critical leak caps at gilt', () => {
   const many = grade([f('controls', 'high'), f('controls', 'high'), f('console', 'high'), f('phone', 'medium')]);
   assert.equal(many.topFixes.length, 3);
   assert.equal(new Set(many.topFixes.map((t) => t.check)).size, 3, 'top fixes come from different checks');
+});
+
+test('coverage: says how much was seen and warns when only one page was reached', () => {
+  const one = coverageOf(1, 7);
+  assert.equal(one.said, '1 page and 7 taps');
+  assert.match(one.warning, /only the first page/);
+  const many = coverageOf(4, 8);
+  assert.equal(many.said, '4 pages and 8 taps');
+  assert.equal(many.warning, null);
 });

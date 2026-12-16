@@ -10,6 +10,7 @@ export function toMarkdown(r) {
   if (r.cappedBy) L.push(`\nThe grade is capped at **gilt** because of ${r.cappedBy}. Fix that first; nothing else matters while it is open.`);
   L.push('');
   L.push(`Checked ${r.url} on ${r.checkedAt.slice(0, 10)} in ${r.seconds} seconds: ${r.stats.pages} page(s), ${r.stats.clicks} taps, ${r.stats.linkChecks} link checks, ${r.stats.filesRead} files read.`);
+  if (r.coverage?.warning) L.push(`\n> **Only part of the app was checked.** ${r.coverage.warning}`);
   L.push('');
   L.push('![Ungilt card](card.png)');
   L.push('');
@@ -64,7 +65,7 @@ export function toMarkdown(r) {
   L.push('');
   L.push('## How the grade works');
   L.push('');
-  L.push('Each check starts at 100 and loses points per finding: critical 100, high 25, medium 10, low 4. The score is the weighted average. Karats are the score in 24ths, like gold: 24k needs 23 karats (96), 18k needs 18 (75), 14k needs 14 (59), 9k needs 9 (38); below that is gilt. A paywall leak or an exposed secret makes it gilt, whatever else is right.');
+  L.push('Each check starts at 100 and loses points per finding: critical 100, high 25, medium 10, low 4. The score is the weighted average. Karats are the score in 24ths, like gold: 24k needs 23 karats (96), 22k needs 22 (92), 18k needs 18 (75), 14k needs 14 (59), 9k needs 9 (38); below that is gilt. A paywall leak or an exposed secret makes it gilt, whatever else is right.');
   L.push('');
   L.push(`---\nChecked with Ungilt ${r.tool.version}, free and open source, by [79 Elements](https://79elements.com).`);
   return L.join('\n') + '\n';

@@ -12,7 +12,7 @@ Options
   --name <text>         The app's name on the card (default: the site's address)
   --max-pages <n>       Pages to open (default: 12)
   --max-clicks <n>      Taps in all (default: 150)
-  --fail-under <grade>  Exit with code 1 below this grade (24k, 18k, 14k, 9k): handy in CI
+  --fail-under <grade>  Exit with code 1 below this grade (24k, 22k, 18k, 14k, 9k): handy in CI
   --json                Print the JSON report instead of the summary
   --no-card             Skip the PNG card
   --quiet               Print only the grade line
@@ -48,7 +48,7 @@ for (let i = 0; i < args.length; i++) {
   else if (a === '--max-clicks') opts.maxClicks = positive(val(), a);
   else if (a === '--fail-under') {
     failUnder = val().toLowerCase();
-    if (!GRADES.some((g) => g.grade === failUnder) || failUnder === 'gilt') fail('--fail-under takes 24k, 18k, 14k or 9k.');
+    if (!GRADES.some((g) => g.grade === failUnder) || failUnder === 'gilt') fail('--fail-under takes 24k, 22k, 18k, 14k or 9k.');
   } else if (a === '--json') json = true;
   else if (a === '--no-card') opts.card = false;
   else if (a === '--quiet') quiet = true;
@@ -78,6 +78,8 @@ try {
   else {
     console.log('');
     console.log(`  Grade  ${gold(c('1', report.grade))}   score ${report.score}/100, ${report.karats} karats${report.cappedBy ? red(`  (capped by ${report.cappedBy})`) : ''}`);
+    console.log(dim(`         checked ${report.coverage.said} in ${report.seconds} s`));
+    if (report.coverage.warning) console.log(red(`\n  ! ${wrap(report.coverage.warning, 76).join('\n    ')}`));
     console.log('');
     for (const ch of report.checks) {
       const bar = '█'.repeat(Math.round(ch.score / 10)).padEnd(10, '░');
@@ -102,6 +104,15 @@ try {
   }
 } catch (e) {
   fail(e.message);
+}
+
+function wrap(text, width) {
+  const lines = [''];
+  for (const w of text.split(' ')) {
+    if ((lines.at(-1) + ' ' + w).trim().length > width) lines.push(w);
+    else lines[lines.length - 1] = (lines.at(-1) + ' ' + w).trim();
+  }
+  return lines;
 }
 
 function positive(v, name) {

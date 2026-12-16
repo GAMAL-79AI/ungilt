@@ -29,6 +29,7 @@ Your score (0 to 100) is turned into karats, the parts of gold in 24:
 | Grade | Karats | Score | Means |
 |---|---|---|---|
 | **24k** | 23 or more | 96+ | Solid gold, all the way through. |
+| **22k** | 22 or more | 92+ | Finished, a couple of small things left. |
 | **18k** | 18 or more | 75+ | Finished, with a few rough edges. |
 | **14k** | 14 or more | 59+ | Works, but people will hit problems. |
 | **9k** | 9 or more | 38+ | More base metal than gold. |
@@ -73,7 +74,7 @@ In `./ungilt-report/` (change it with `--out`):
 --name <text>         The app's name on the card
 --max-pages <n>       Pages to open (default: 12)
 --max-clicks <n>      Taps in all (default: 150)
---fail-under <grade>  Exit with code 1 below this grade, for CI (24k, 18k, 14k, 9k)
+--fail-under <grade>  Exit with code 1 below this grade, for CI (24k, 22k, 18k, 14k, 9k)
 --json                Print the JSON report
 --no-card             Skip the PNG card
 --quiet               Print only the grade line

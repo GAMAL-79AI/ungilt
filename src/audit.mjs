@@ -213,10 +213,21 @@ export async function audit(startUrl, options = {}) {
     },
     skipped: dedupeSkipped(state.skipped),
     blocked: state.blocked.slice(0, 30).map(({ method, url }) => ({ method, url })),
+    coverage: coverageOf(state.pages.length, state.clicks),
     notes: state.notes,
     limits: { maxPages: opts.maxPages, maxClicksPerPage: opts.maxClicksPerPage, maxClicks: opts.maxClicks, maxLinkChecks: opts.maxLinkChecks },
   };
   return { report, outDir };
+}
+
+// Say plainly how much was seen, so a grade never looks wider than the check behind it.
+export function coverageOf(pages, clicks) {
+  const said = `${pages} page${pages === 1 ? '' : 's'} and ${clicks} tap${clicks === 1 ? '' : 's'}`;
+  const warning =
+    pages === 1
+      ? 'Ungilt reached only the first page. If the app moves between screens with buttons instead of links, or the rest sits behind a sign-in, those screens were not checked, so this grade covers the first page only.'
+      : null;
+  return { pages, clicks, said, warning };
 }
 
 async function launch() {

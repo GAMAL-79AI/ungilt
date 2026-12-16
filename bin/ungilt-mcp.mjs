@@ -18,7 +18,7 @@ server.registerTool(
     description:
       'Check a public web app (built with Lovable, Bolt, Replit, v0, Cursor or anything else) in a real headless browser at phone and computer size. ' +
       'It taps every button and link on the same site and checks eight things: paywall leaks, leaked code text, dead controls, console errors, phone fit, installable, exposed secrets and basics. ' +
-      'Returns a grade (24k, 18k, 14k, 9k or gilt), the score per check, the top three fixes in plain English, and a shareable PNG card. ' +
+      'Returns a grade (24k, 22k, 18k, 14k, 9k or gilt), the score per check, the top three fixes in plain English, and a shareable PNG card. ' +
       'Read-only: it follows robots.txt, never submits forms and blocks every POST, PUT, PATCH and DELETE. Use when someone asks to "ungilt" an app or check whether it is finished.',
     inputSchema: {
       url: z.string().describe('The public address of the app, for example https://my-app.lovable.app'),
@@ -49,6 +49,7 @@ server.registerTool(
         ...report.topFixes.map((f, i) => `${i + 1}. ${f.title}. ${f.fix}`),
         '',
         `Checked ${report.stats.pages} page(s) with ${report.stats.clicks} taps in ${report.seconds} s.`,
+        ...(report.coverage?.warning ? [`Only part of the app was checked: ${report.coverage.warning}`] : []),
         `Full report: ${files.markdown}`,
         `JSON: ${files.json}`,
         `Card: ${files.card}`,

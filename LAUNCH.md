@@ -74,7 +74,7 @@ Ungilt comes from a habit at 79 Elements: before an app ships, we check that it 
 
 Gold is element 79.
 
-[GitHub link] · 79elements.com
+github.com/GAMAL-79AI/ungilt · 79elements.com
 
 ## Real numbers used above (from `npm test`, 16 Dec 2026)
 

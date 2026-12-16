@@ -50,5 +50,12 @@
   "devDependencies": {
     "gifenc": "^1.0.3",
     "pngjs": "^7.0.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/GAMAL-79AI/ungilt.git"
+  },
+  "bugs": {
+    "url": "https://github.com/GAMAL-79AI/ungilt/issues"
   }
 }

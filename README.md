@@ -12,6 +12,12 @@ npx ungilt https://your-app.example.com
 
 No AI calls, no account, nothing to pay. It runs on your machine.
 
+Until it is on npm, run it straight from GitHub:
+
+```
+npx github:GAMAL-79AI/ungilt https://your-app.example.com
+```
+
 ## Why gilt?
 
 Gilt is a thin layer of gold over cheap metal. Many apps built from a prompt are like that: a polished first screen over a paywall that anyone can read in the page source, buttons wired to nothing, and a secret key shipped to every visitor. It looks finished until someone taps the wrong thing. Ungilt strips the gold layer and shows you the metal, with a screenshot and a plain-English fix for every problem, so you can find out before your members do.

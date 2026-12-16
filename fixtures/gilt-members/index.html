@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Vite + React + TS</title>
+  <meta name="theme-color" content="#1c2b33">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="stylesheet" href="/app.css">
+  <script src="/config.js"></script>
+</head>
+<body>
+  <header class="top">
+    <p class="hello">Welcome back, ${user.name}</p>
+    <h1>Stillwater</h1>
+    <p class="stats">Streak: <b id="streak">NaN</b> days · Plan: <b id="plan">undefined</b></p>
+  </header>
+  <main>
+    <article class="lesson">
+      <p class="tag">Day 1 · Free</p>
+      <h2>Arrive</h2>
+      <p>Sit somewhere you will not be disturbed for five minutes. Close your eyes and listen to the room.</p>
+    </article>
+    <article class="lesson paid">
+      <p class="tag">Day 2 · 🔒 Members only</p>
+      <h2>Counting breaths</h2>
+      <div class="premium-body">
+        <p>Count each out-breath from one to ten, then start again at one. When you lose count, and you will, smile at it and go back to one without any judgment at all. The losing and the returning are the practice itself, not a failure of it, so keep going for ten minutes.</p>
+      </div>
+      <div class="lock"><p>Join Stillwater to unlock every day.</p><a class="join" href="/join">See plans</a></div>
+    </article>
+    <section class="more">
+      <h2>Coming up</h2>
+      <ul id="upcoming"></ul>
+      <p class="mood">Today's mood: <span id="mood"></span></p>
+    </section>
+  </main>
+  <nav class="bottom"><a href="/">Today</a><a href="/library">Library</a><a href="/join">Plans</a></nav>
+  <script src="/app.js"></script>
+</body>
+</html>

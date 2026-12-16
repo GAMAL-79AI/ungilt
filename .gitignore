@@ -1,0 +1,4 @@
+node_modules/
+ungilt-report/
+test-output/
+*.log

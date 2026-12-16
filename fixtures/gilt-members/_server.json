@@ -1,0 +1,9 @@
+{
+  "spa": true,
+  "routes": {
+    "/api/lessons.json": {
+      "status": 200,
+      "body": "[{\"day\":1,\"title\":\"Arrive\",\"premium\":false,\"body\":\"Sit somewhere you will not be disturbed for five minutes.\"},{\"day\":6,\"title\":\"The long exhale\",\"premium\":true,\"body\":\"Breathe in through the nose for a count of four, then out through the mouth for a count of eight. Let the out-breath be twice as long as the in-breath, and notice how the shoulders drop a little more each round. Do ten rounds, then sit for one minute without counting anything at all.\"},{\"day\":7,\"title\":\"Body scan\",\"premium\":true,\"body\":\"Start at the crown of the head and move your attention slowly down through the face, the jaw, the neck and the shoulders. Wherever you find tightness, breathe toward it for three slow breaths before moving on. When you reach the feet, take in the whole body at once and rest there.\"}]"
+    }
+  }
+}

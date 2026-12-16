@@ -1,0 +1,5 @@
+{
+  "routes": {
+    "/api/streaks": { "status": 500, "body": "{\"error\":\"relation \\\"streaks\\\" does not exist\"}" }
+  }
+}

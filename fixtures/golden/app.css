@@ -1,0 +1,26 @@
+:root { --ink: #2b1d10; --paper: #fbf6ee; --crust: #3b2a1a; --line: #e8dccb; --accent: #b4532a; }
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; font: 17px/1.55 Georgia, "Times New Roman", serif; color: var(--ink); background: var(--paper); padding-bottom: calc(80px + env(safe-area-inset-bottom)); }
+.top { padding: 28px 20px 8px; }
+h1 { font-size: 30px; line-height: 1.15; margin: 0 0 6px; }
+h2 { font-size: 20px; margin: 24px 0 10px; }
+.lede, .kicker { color: #6a5440; margin: 0; }
+main { padding: 0 20px; max-width: 640px; }
+.lessons { list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; }
+.lesson { display: flex; gap: 14px; align-items: center; width: 100%; min-height: 64px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 14px; background: #fff; color: inherit; text-decoration: none; font: inherit; text-align: left; cursor: pointer; }
+.lesson .n { width: 36px; height: 36px; border-radius: 50%; background: var(--crust); color: #fff; display: grid; place-items: center; font-weight: bold; flex: none; }
+.lesson strong { display: block; }
+.lesson small { display: block; color: #6a5440; font-size: 14px; }
+.lesson.locked .n { background: #c9b79f; }
+.note p, .read p { margin: 0 0 14px; }
+a { color: var(--accent); }
+.button, .primary { display: inline-flex; align-items: center; justify-content: center; min-height: 48px; padding: 0 20px; border-radius: 999px; background: var(--crust); color: #fff; text-decoration: none; border: 0; font: inherit; cursor: pointer; }
+details { margin: 0 0 16px; }
+summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: bold; }
+.sheet { position: fixed; inset: 0; background: rgba(30, 20, 10, .45); display: grid; align-items: end; z-index: 20; }
+.sheet[hidden] { display: none; }
+.sheet-card { background: #fff; border-radius: 20px 20px 0 0; padding: 24px 20px calc(24px + env(safe-area-inset-bottom)); }
+.bottom { position: fixed; left: 0; right: 0; bottom: 0; display: grid; grid-template-columns: repeat(3, 1fr); background: var(--crust); padding-bottom: env(safe-area-inset-bottom); z-index: 10; }
+.bottom a { display: flex; align-items: center; justify-content: center; min-height: 60px; color: #f3e6d4; text-decoration: none; font-size: 15px; }
+.bottom a[aria-current] { color: #fff; font-weight: bold; }

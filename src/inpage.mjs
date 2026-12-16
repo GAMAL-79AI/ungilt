@@ -1,0 +1,337 @@
+// Functions that run inside the page (passed to page.evaluate). They must not use outside variables.
+// window.__ungiltSelector is installed by an init script (see util.mjs).
+
+export function enumerateControls(args) {
+  const { origin, danger } = args;
+  const dangerRe = new RegExp(danger, 'i');
+  const sel = window.__ungiltSelector;
+  const q = 'a[href], button, [role=button], [role=tab], [role=menuitem], [role=link], summary, [onclick], input[type=button], input[type=submit], input[type=reset]';
+  const out = [];
+  const seenEls = new Set();
+  for (const el of document.querySelectorAll(q)) {
+    if (seenEls.has(el)) continue;
+    // Skip a control nested inside another control: the outer one is the one people tap.
+    const outer = el.parentElement && el.parentElement.closest(q);
+    if (outer) continue;
+    seenEls.add(el);
+    const r = el.getBoundingClientRect();
+    const visible = r.width > 0 && r.height > 0 && (el.checkVisibility ? el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) : true);
+    if (!visible) continue;
+    const label = (el.innerText || el.getAttribute('aria-label') || el.getAttribute('title') || el.value || el.querySelector('img[alt]')?.alt || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+    const rawHref = el.tagName === 'A' ? (el.getAttribute('href') || '').trim() : '';
+    const emptyHref = el.tagName === 'A' && /^(#|javascript:\s*(void\(0\))?;?)?$/i.test(rawHref);
+    const item = { sel: sel(el), text: label, tag: el.tagName.toLowerCase(), kind: 'click', reason: '', emptyHref };
+    const disabled = el.disabled || el.getAttribute('aria-disabled') === 'true';
+    if (disabled) {
+      item.kind = 'skip';
+      item.reason = 'disabled';
+    } else if (dangerRe.test(label) || dangerRe.test(el.getAttribute('aria-label') || '')) {
+      item.kind = 'skip';
+      item.reason = 'could pay, post, send or delete';
+    } else if (el.closest('form') && ((el.tagName === 'BUTTON' && (el.getAttribute('type') || 'submit').toLowerCase() === 'submit') || (el.tagName === 'INPUT' && el.type === 'submit'))) {
+      item.kind = 'skip';
+      item.reason = 'submits a form';
+    } else if (el.tagName === 'A' && el.hasAttribute('href')) {
+      const raw = el.getAttribute('href').trim();
+      if (/^(mailto|tel|sms):/i.test(raw)) {
+        item.kind = 'skip';
+        item.reason = 'opens email or phone';
+      } else if (/^javascript:/i.test(raw) || raw === '' || raw.startsWith('#')) {
+        item.kind = 'click';
+      } else {
+        let url;
+        try {
+          url = new URL(raw, location.href);
+        } catch {
+          url = null;
+        }
+        if (!url || !/^https?:$/.test(url.protocol)) {
+          item.kind = 'skip';
+          item.reason = 'not a web link';
+        } else if (url.origin !== origin) {
+          item.kind = 'external';
+          item.href = url.href;
+        } else if (url.pathname === location.pathname && url.search === location.search) {
+          item.kind = 'click';
+        } else if (el.hasAttribute('download')) {
+          item.kind = 'skip';
+          item.reason = 'downloads a file';
+        } else {
+          url.hash = '';
+          item.kind = 'nav';
+          item.href = url.href;
+        }
+      }
+    }
+    out.push(item);
+  }
+  return out;
+}
+
+export function allLinks(origin) {
+  const out = [];
+  for (const a of document.querySelectorAll('a[href]')) {
+    let url;
+    try {
+      url = new URL(a.getAttribute('href'), location.href);
+    } catch {
+      continue;
+    }
+    if (!/^https?:$/.test(url.protocol)) continue;
+    url.hash = '';
+    out.push({ href: url.href, sameSite: url.origin === origin, text: (a.innerText || a.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim().slice(0, 80), sel: window.__ungiltSelector(a) });
+  }
+  return out;
+}
+
+export function startWatch() {
+  window.__ungiltMut = 0;
+  if (window.__ungiltObs) window.__ungiltObs.disconnect();
+  window.__ungiltObs = new MutationObserver((m) => {
+    window.__ungiltMut += m.length;
+  });
+  window.__ungiltObs.observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
+}
+
+export function readWatch() {
+  return window.__ungiltMut || 0;
+}
+
+export function codeText() {
+  const sel = window.__ungiltSelector;
+  const patterns = [
+    ['template', /\$\{[^}\n]{0,60}\}/],
+    ['mustache', /\{\{[^}\n]{0,60}\}\}/],
+    ['erb', /<%=?[^%\n]{0,60}%>/],
+    ['object', /\[object (?:Object|Promise|Array|HTMLElement|HTML\w*Element)\]/],
+    ['undefined', /(?:^|[^\w$-])undefined(?:[^\w$-]|$)/],
+    ['NaN', /(?:^|[^\w$])NaN(?:[^\w$]|$)/],
+    ['null', /^\s*null\s*$/],
+  ];
+  const out = [];
+  const seen = new Set();
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  let n;
+  while ((n = walker.nextNode())) {
+    const el = n.parentElement;
+    if (!el || el.closest('code,pre,script,style,noscript,textarea,kbd,samp,template,var')) continue;
+    if (el.checkVisibility && !el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+    const text = n.textContent;
+    for (const [rule, re] of patterns) {
+      const m = text.match(re);
+      if (!m) continue;
+      const s = sel(el);
+      const key = rule + '|' + s;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const at = m.index;
+      out.push({ rule, sel: s, match: m[0].trim(), context: text.slice(Math.max(0, at - 30), at + m[0].length + 30).replace(/\s+/g, ' ').trim() });
+    }
+  }
+  for (const el of document.querySelectorAll('input[placeholder], input[value], img[alt], [aria-label]')) {
+    for (const attr of ['placeholder', 'value', 'alt', 'aria-label']) {
+      const v = el.getAttribute(attr);
+      if (v && /(\$\{[^}]*\}|\{\{[^}]*\}\}|\[object Object\]|^undefined$|^NaN$)/.test(v)) {
+        if (el.checkVisibility && !el.checkVisibility()) continue;
+        out.push({ rule: 'attribute', sel: sel(el), match: v.slice(0, 60), context: attr + '="' + v.slice(0, 80) + '"' });
+      }
+    }
+  }
+  if (/(\$\{|\{\{|undefined|\[object Object\]|NaN)/.test(document.title)) out.push({ rule: 'title', sel: 'title', match: document.title, context: 'Tab title: ' + document.title });
+  return out;
+}
+
+export function phoneFit() {
+  const sel = window.__ungiltSelector;
+  // clientWidth is the phone's width even when Chrome zooms out to fit a too-wide page.
+  const W = document.documentElement.clientWidth || window.innerWidth;
+  const res = { viewportMeta: !!document.querySelector('meta[name="viewport"]'), width: W, overflow: 0, culprits: [], smallText: [], smallTextCount: 0, smallTaps: [], smallTapCount: 0 };
+  const docW = Math.max(document.documentElement.scrollWidth, document.body ? document.body.scrollWidth : 0);
+  const clipped = [document.documentElement, document.body].some((el) => el && /hidden|clip/.test(getComputedStyle(el).overflowX));
+  const canScrollX = !clipped;
+  if (docW > W + 2 && canScrollX) {
+    res.overflow = docW;
+    const all = Array.from(document.body.querySelectorAll('*'));
+    const over = (el) => {
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && r.right > W + 2;
+    };
+    for (const el of all) {
+      if (!over(el)) continue;
+      const p = el.parentElement;
+      if (p && p !== document.body && over(p)) continue;
+      // inside its own scroll box is fine
+      let scroller = false;
+      for (let a = el.parentElement; a && a !== document.body; a = a.parentElement) {
+        const ox = getComputedStyle(a).overflowX;
+        if (ox === 'auto' || ox === 'scroll' || ox === 'hidden' || ox === 'clip') {
+          scroller = true;
+          break;
+        }
+      }
+      if (scroller) continue;
+      res.culprits.push({ sel: sel(el), width: Math.round(el.getBoundingClientRect().width) });
+      if (res.culprits.length >= 3) break;
+    }
+  }
+  const small = new Map();
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  let n;
+  while ((n = walker.nextNode())) {
+    if (!n.textContent.trim()) continue;
+    const el = n.parentElement;
+    if (!el || el.closest('script,style,noscript,template,svg')) continue;
+    if (el.checkVisibility && !el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+    const size = parseFloat(getComputedStyle(el).fontSize);
+    if (size < 12 && !small.has(el)) small.set(el, size);
+  }
+  res.smallTextCount = small.size;
+  res.smallText = Array.from(small.entries()).slice(0, 5).map(([el, size]) => ({ sel: sel(el), size: Math.round(size * 10) / 10, text: el.textContent.replace(/\s+/g, ' ').trim().slice(0, 40) }));
+  const taps = [];
+  const q = 'a[href], button, [role=button], [role=tab], [role=menuitem], summary, input:not([type=hidden]), select, textarea';
+  for (const el of document.querySelectorAll(q)) {
+    if (el.parentElement && el.parentElement.closest(q)) continue;
+    if (el.checkVisibility && !el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+    const r = el.getBoundingClientRect();
+    if (r.width === 0 || r.height === 0) continue;
+    if (el.tagName === 'A' && getComputedStyle(el).display === 'inline') {
+      // A link inside a sentence is exempt (WCAG 2.5.8 inline exception).
+      const p = el.parentElement;
+      const hasText = p && Array.from(p.childNodes).some((c) => c !== el && c.nodeType === 3 && c.textContent.trim().length > 1);
+      if (hasText) continue;
+    }
+    if (r.width < 44 || r.height < 44) taps.push({ sel: sel(el), w: Math.round(r.width), h: Math.round(r.height), text: (el.innerText || el.getAttribute('aria-label') || el.tagName.toLowerCase()).replace(/\s+/g, ' ').trim().slice(0, 30) });
+  }
+  res.smallTapCount = taps.length;
+  res.smallTaps = taps.slice(0, 5);
+  return res;
+}
+
+export async function coveredByBars() {
+  const sel = window.__ungiltSelector;
+  const H = window.innerHeight;
+  const W = window.innerWidth;
+  const findBars = () =>
+    Array.from(document.body.querySelectorAll('*'))
+      .filter((el) => {
+        const cs = getComputedStyle(el);
+        return cs.position === 'fixed' || cs.position === 'sticky';
+      })
+      .map((el) => ({ el, r: el.getBoundingClientRect() }))
+      .filter((b) => b.r.height > 0 && b.r.height < H * 0.4 && b.r.width > W * 0.5 && (!b.el.checkVisibility || b.el.checkVisibility({ opacityProperty: true, visibilityProperty: true })));
+  const wait = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 250)));
+  const out = [];
+  const scan = (bars, where) => {
+    for (const el of document.body.querySelectorAll('*')) {
+      if (bars.some((b) => b.el.contains(el) || el.contains(b.el))) continue;
+      const own = Array.from(el.childNodes).some((c) => c.nodeType === 3 && c.textContent.trim().length > 1);
+      const interactive = el.matches('a[href], button, input, select, textarea, [role=button]');
+      if (!own && !interactive) continue;
+      if (el.checkVisibility && !el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width === 0 || r.height === 0 || r.bottom < 0 || r.top > H) continue;
+      const cx = Math.min(W - 1, Math.max(0, r.left + r.width / 2));
+      const cy = Math.min(H - 1, Math.max(0, r.top + r.height / 2));
+      const top = document.elementFromPoint(cx, cy);
+      if (top && top !== el && !el.contains(top) && bars.some((b) => b.el.contains(top))) {
+        out.push({ where, sel: sel(el), bar: sel(bars.find((b) => b.el.contains(top)).el), text: (el.innerText || el.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim().slice(0, 40) });
+        if (out.length >= 3) return;
+      }
+    }
+  };
+  window.scrollTo(0, document.documentElement.scrollHeight);
+  await wait();
+  const bottomBars = findBars().filter((b) => b.r.bottom >= H - 2 && b.r.top > H / 2);
+  if (bottomBars.length) scan(bottomBars, 'bottom');
+  window.scrollTo(0, 0);
+  await wait();
+  const topBars = findBars().filter((b) => b.r.top <= 2 && b.r.bottom < H / 2);
+  if (topBars.length && out.length < 3) scan(topBars, 'top');
+  return out;
+}
+
+export function paywallDom() {
+  const sel = window.__ungiltSelector;
+  const markerRe = /(members?[ -]only|subscribers?[ -]only|for (?:paid )?members|premium|unlock|upgrade to (?:read|continue|unlock|access)|subscribe to (?:read|continue|unlock|access)|become a (?:member|subscriber)|join to (?:read|unlock|continue)|paid (?:members|subscribers|plan)|is locked|🔒)/i;
+  const attrRe = /(premium|paywall|locked|members?[-_]?only|paid|gated|subscriber|vip)/i;
+  let marker = null;
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  let n;
+  while ((n = walker.nextNode())) {
+    const el = n.parentElement;
+    if (!el || el.closest('script,style,noscript,template')) continue;
+    if (!markerRe.test(n.textContent)) continue;
+    if (el.checkVisibility && !el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+    marker = { sel: sel(el), text: n.textContent.replace(/\s+/g, ' ').trim().slice(0, 60) };
+    break;
+  }
+  const hiddenHow = (el) => {
+    for (let a = el; a && a !== document.documentElement; a = a.parentElement) {
+      const cs = getComputedStyle(a);
+      if (cs.display === 'none') return 'hidden with display:none';
+      if (cs.visibility === 'hidden') return 'hidden with visibility:hidden';
+      if (parseFloat(cs.opacity) < 0.15) return 'made see-through (opacity)';
+      if (/blur\(/.test(cs.filter)) return 'blurred';
+      if (cs.color && /rgba\(.*,\s*0\)$/.test(cs.color) && a === el) return 'see-through text';
+    }
+    const cs = getComputedStyle(el);
+    if ((cs.overflow === 'hidden' || cs.overflowY === 'hidden' || cs.overflow === 'clip') && el.scrollHeight - el.clientHeight > 80 && el.clientHeight < el.scrollHeight * 0.6) return 'cut off with a short height';
+    const r = el.getBoundingClientRect();
+    if (r.right < -500 || r.left > window.innerWidth + 2000) return 'moved off screen';
+    return null;
+  };
+  const flagged = (el) => {
+    for (let a = el, i = 0; a && a !== document.body && i < 6; a = a.parentElement, i++) {
+      const bits = [a.id, typeof a.className === 'string' ? a.className : '', ...Array.from(a.attributes).filter((x) => x.name.startsWith('data-') || x.name.startsWith('aria-')).map((x) => x.name + '=' + x.value)].join(' ');
+      if (attrRe.test(bits)) return true;
+    }
+    return false;
+  };
+  const cands = [];
+  for (const el of document.body.querySelectorAll('*')) {
+    if (el.closest('script,style,noscript,template,svg,nav,header,footer,dialog,[role=dialog],[aria-modal=true]')) continue;
+    const text = el.textContent.replace(/\s+/g, ' ').trim();
+    if (text.length < 140 || text.split(' ').length < 20) continue;
+    const linkText = Array.from(el.querySelectorAll('a')).reduce((s, a) => s + a.textContent.length, 0);
+    if (linkText > text.length * 0.5) continue;
+    const how = hiddenHow(el);
+    if (!how) continue;
+    if (!marker && !flagged(el)) continue;
+    cands.push({ el, sel: sel(el), how, chars: text.length, start: text.split(' ').slice(0, 9).join(' ') });
+  }
+  // keep the innermost: drop candidates that contain another candidate with most of the text
+  const keep = cands.filter((c) => !cands.some((d) => d !== c && c.el.contains(d.el) && d.chars > c.chars * 0.7));
+  return { marker, hidden: keep.slice(0, 5).map(({ el, ...rest }) => rest) };
+}
+
+export function pageFacts() {
+  const meta = (q) => document.querySelector(q)?.getAttribute('content') || null;
+  return {
+    title: document.title.trim(),
+    description: meta('meta[name="description"]'),
+    ogImage: meta('meta[property="og:image"]') || meta('meta[name="twitter:image"]') || meta('meta[property="twitter:image"]'),
+    ogTitle: meta('meta[property="og:title"]'),
+    manifest: document.querySelector('link[rel~="manifest"]')?.href || null,
+    themeColor: meta('meta[name="theme-color"]'),
+    lang: document.documentElement.getAttribute('lang'),
+    text: (document.body?.innerText || '').replace(/\s+/g, ' ').trim(),
+  };
+}
+
+export function highlight(selector) {
+  const el = document.querySelector(selector);
+  if (!el) return false;
+  el.scrollIntoView({ block: 'center', inline: 'nearest' });
+  el.setAttribute('data-ungilt-outline', el.style.outline || '');
+  el.style.outline = '3px solid #ff3b5c';
+  el.style.outlineOffset = '2px';
+  return true;
+}
+
+export function unhighlight(selector) {
+  const el = document.querySelector(selector);
+  if (!el) return;
+  el.style.outline = el.getAttribute('data-ungilt-outline') || '';
+  el.style.outlineOffset = '';
+  el.removeAttribute('data-ungilt-outline');
+}

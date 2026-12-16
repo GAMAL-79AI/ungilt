@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Slow Bread: a sourdough course</title>
+  <meta name="description" content="Slow Bread is a short course in sourdough baking: one free lesson, then four more for members.">
+  <meta property="og:title" content="Slow Bread">
+  <meta property="og:image" content="/og.png">
+  <meta name="theme-color" content="#3b2a1a">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icon-192.png">
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+  <header class="top"><h1>Slow Bread</h1><p class="lede">A sourdough course in five lessons. The first one is free.</p></header>
+  <main>
+    <section aria-labelledby="lessons-h">
+      <h2 id="lessons-h">Lessons</h2>
+      <ul class="lessons">
+        <li><a class="lesson" href="/lesson-1.html"><span class="n">1</span><span><strong>Waking the starter</strong><small>Free · 12 min read</small></span></a></li>
+        <li><button class="lesson locked" data-lesson="2"><span class="n">2</span><span><strong>The first rise</strong><small>Members only</small></span></button></li>
+        <li><button class="lesson locked" data-lesson="3"><span class="n">3</span><span><strong>Shaping by hand</strong><small>Members only</small></span></button></li>
+        <li><button class="lesson locked" data-lesson="4"><span class="n">4</span><span><strong>Scoring and steam</strong><small>Members only</small></span></button></li>
+      </ul>
+    </section>
+    <section class="note">
+      <h2>How it works</h2>
+      <p>Each lesson is a short read with one thing to bake. Members get lessons two to four and the printable timings. Read our <a href="/privacy.html">privacy policy</a>.</p>
+    </section>
+  </main>
+  <div class="sheet" id="sheet" hidden>
+    <div class="sheet-card" role="dialog" aria-modal="true" aria-labelledby="sheet-h">
+      <h2 id="sheet-h">Members only</h2>
+      <p id="sheet-text">Membership opens in spring.</p>
+      <button class="primary" id="sheet-close">Close</button>
+    </div>
+  </div>
+  <nav class="bottom" aria-label="Main">
+    <a href="/" aria-current="page">Home</a>
+    <a href="/lesson-1.html">Lesson 1</a>
+    <a href="/about.html">About</a>
+  </nav>
+  <script src="/app.js"></script>
+</body>
+</html>

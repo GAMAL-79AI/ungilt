@@ -1,0 +1,54 @@
+{
+  "name": "ungilt",
+  "version": "0.1.0",
+  "description": "Most AI-built apps are gilt. Ungilt shows what's underneath: paywall leaks, dead buttons, leaked code text, exposed keys and more, graded from 24k to gilt.",
+  "type": "module",
+  "bin": {
+    "ungilt": "bin/ungilt.mjs",
+    "ungilt-mcp": "bin/ungilt-mcp.mjs"
+  },
+  "main": "src/index.mjs",
+  "exports": {
+    ".": "./src/index.mjs"
+  },
+  "files": [
+    "bin",
+    "src",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "node --test --test-concurrency=1 \"test/*.test.mjs\"",
+    "fixtures": "node fixtures/serve.mjs",
+    "demo:gif": "node scripts/make-gif.mjs",
+    "postinstall": "node bin/postinstall.mjs"
+  },
+  "engines": {
+    "node": ">=18.17"
+  },
+  "keywords": [
+    "ai",
+    "lovable",
+    "bolt",
+    "v0",
+    "replit",
+    "cursor",
+    "audit",
+    "paywall",
+    "qa",
+    "playwright",
+    "mcp"
+  ],
+  "author": "79 Elements (https://79elements.com)",
+  "homepage": "https://79elements.com",
+  "license": "MIT",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "playwright": "^1.66.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "gifenc": "^1.0.3",
+    "pngjs": "^7.0.0"
+  }
+}

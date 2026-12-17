@@ -447,3 +447,54 @@ export function clippedByOwnBox(selector) {
   }
   return false;
 }
+
+// Has the page shown anything yet? Counted from the page itself: readable text, headings, form fields,
+// buttons and large pictures outside pop-ups, banners and anything pinned to the screen (a cookie bar or
+// a "Share your feedback" box is not the app). A sign-in wall counts as loaded: it has a form and a button.
+export function loadState() {
+  const overlay = 'dialog,[role=dialog],[role=alertdialog],[aria-modal=true],[class*=cookie i],[id*=cookie i],[class*=consent i],[id*=consent i],[class*=toast i],[class*=feedback i],[id*=feedback i]';
+  const spinnerSel = '[role=progressbar],[aria-busy=true],[class*=spinner i],[class*=spin i],[class*=loader i],[class*=loading i],[class*=skeleton i]';
+  const pinned = new Map();
+  const isPinned = (el) => {
+    for (let a = el; a && a !== document.body; a = a.parentElement) {
+      if (pinned.has(a)) return pinned.get(a);
+      const p = getComputedStyle(a).position;
+      if (p === 'fixed' || p === 'sticky') {
+        pinned.set(a, true);
+        return true;
+      }
+    }
+    return false;
+  };
+  const shown = (el) => {
+    if (!el || el.closest(overlay) || el.closest(spinnerSel) || isPinned(el)) return false;
+    if (el.checkVisibility && !el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return false;
+    // Judged on the first screen: a loaded app shows something there. Text parked off screen
+    // (a widget's labels, measuring boxes) is not the app showing up.
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0 && r.bottom > 0 && r.right > 0 && r.top < innerHeight && r.left < innerWidth;
+  };
+  let text = 0;
+  const walker = document.createTreeWalker(document.body || document.documentElement, NodeFilter.SHOW_TEXT);
+  let n;
+  while ((n = walker.nextNode()) && text < 400) {
+    const t = n.textContent.replace(/\s+/g, ' ').trim();
+    if (!t || n.parentElement?.closest('script,style,noscript,template')) continue;
+    if (shown(n.parentElement)) text += t.length;
+  }
+  const count = (q, f = () => true) => [...document.querySelectorAll(q)].filter((el) => shown(el) && f(el)).length;
+  const headings = count('h1,h2,h3,[role=heading]', (h) => h.innerText.trim().length > 1);
+  const fields = count('input:not([type=hidden]),select,textarea');
+  const controls = count('a[href],button,[role=button]', (b) => (b.innerText || b.getAttribute('aria-label') || '').trim().length > 0);
+  const media = count('img,video,canvas,svg', (m) => {
+    const r = m.getBoundingClientRect();
+    return r.width >= 200 && r.height >= 150;
+  });
+  const spinner = [...document.querySelectorAll(spinnerSel)].some((s) => {
+    if (s.checkVisibility && !s.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return false;
+    const r = s.getBoundingClientRect();
+    return r.width > 0 && r.height > 0;
+  });
+  const loaded = text >= 60 || headings >= 1 || fields >= 1 || controls >= 3 || media >= 1;
+  return { blank: !loaded, spinner, text, headings, fields, controls, media };
+}

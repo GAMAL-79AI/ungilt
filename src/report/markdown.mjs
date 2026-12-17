@@ -6,6 +6,35 @@ export function toMarkdown(r) {
   const L = [];
   L.push(`# Ungilt report: ${r.name}`);
   L.push('');
+  if (r.notGraded) {
+    const ng = r.notGraded;
+    L.push(`**Not graded: ${ng.title.toLowerCase()}.**`);
+    L.push('');
+    L.push(ng.detail);
+    L.push('');
+    L.push(`Checked ${r.url} on ${r.checkedAt.slice(0, 10)} in ${r.seconds} seconds.`);
+    if (ng.failed.length) {
+      L.push('');
+      L.push('## Requests that failed or were stopped');
+      L.push('');
+      for (const f of ng.failed) L.push(`- \`${md(f)}\``);
+    }
+    if (ng.shot) {
+      L.push('');
+      L.push(`![What the page showed](${ng.shot})`);
+    }
+    L.push('');
+    L.push('![Ungilt card](card.png)');
+    if (r.notes.length) {
+      L.push('');
+      L.push('## Notes');
+      L.push('');
+      for (const n of r.notes) L.push(`- ${n}`);
+    }
+    L.push('');
+    L.push(`---\nChecked with Ungilt ${r.tool.version}, free and open source, by [79 Elements](https://79elements.com).`);
+    return L.join('\n') + '\n';
+  }
   L.push(`**Grade: ${r.grade}** · score ${r.score} of 100 · ${r.karats} karats`);
   if (r.cappedBy) L.push(`\nThe grade is capped at **gilt** because of ${r.cappedBy}. Fix that first; nothing else matters while it is open.`);
   L.push('');

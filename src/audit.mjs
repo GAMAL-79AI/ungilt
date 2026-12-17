@@ -145,6 +145,17 @@ export async function audit(startUrl, options = {}) {
         await page.close();
         continue;
       }
+      // Never grade a screen that never showed the app. Slow apps get time first: up to 20 seconds,
+      // then one reload and up to 45 more.
+      if (!from && status < 400) {
+        const load = await waitForContent(page, log);
+        if (load.blank) {
+          state.pages.push({ url, status, from, clicks: 0, screens: 0, note: 'never finished loading' });
+          state.unloaded = await unloadedVerdict(page, state, shotDir, load);
+          await page.close().catch(() => {});
+          break;
+        }
+      }
       const record = { url, status, from, clicks: 0, screens: 1 };
       state.screens++;
       state.pages.push(record);
@@ -185,6 +196,7 @@ export async function audit(startUrl, options = {}) {
       await page.close().catch(() => {});
     }
 
+    if (!state.unloaded) {
     // Never grade what wasn't seen.
     if (!startFacts) throw new Error(`Ungilt could not open any page at ${start.href}, so there is nothing to grade.`);
 
@@ -223,12 +235,13 @@ export async function audit(startUrl, options = {}) {
     settleHiddenPaid(state);
     checkPaywallData(state);
     finishConsole(state);
+    }
   } finally {
     await Promise.allSettled([...pending]);
     await browser.close().catch(() => {});
   }
 
-  const graded = grade(state.findings);
+  const graded = state.unloaded ? notGraded(state.unloaded) : grade(state.findings);
   const report = {
     tool: { name: 'Ungilt', version: VERSION, by: '79 Elements', url: 'https://79elements.com' },
     url: start.href,
@@ -252,6 +265,68 @@ export async function audit(startUrl, options = {}) {
     limits: { maxPages: opts.maxPages, maxClicksPerPage: opts.maxClicksPerPage, maxClicks: opts.maxClicks, maxLinkChecks: opts.maxLinkChecks },
   };
   return { report, outDir };
+}
+
+// ---------- Pages that never finish loading ----------
+
+async function waitForContent(page, log) {
+  const look = () => page.evaluate(inpage.loadState).catch(() => ({ blank: true, spinner: false }));
+  // Loaded means loaded on two looks a second apart: the first moments of a page can flicker.
+  const judge = async () => {
+    const first = await look();
+    if (first.blank) return first;
+    await sleep(1000);
+    return look();
+  };
+  let s = await judge();
+  if (!s.blank) return s;
+  const waitFor = async (ms, minMs) => {
+    const start = Date.now();
+    while (s.blank && Date.now() - start < ms) {
+      const quiet = await page.waitForLoadState('networkidle', { timeout: 2000 }).then(() => true, () => false);
+      await sleep(quiet ? 1000 : 0);
+      s = await judge();
+      // The network has gone quiet and nothing came: stop waiting early, but never before minMs.
+      if (s.blank && quiet && minMs && Date.now() - start >= minMs) break;
+    }
+  };
+  log('The page is still loading: giving it up to 20 seconds');
+  await waitFor(20000, 12000);
+  if (!s.blank) return s;
+  log('Still nothing on screen: reloading once and waiting up to 45 seconds');
+  await page.reload({ waitUntil: 'load', timeout: 45000 }).catch(() => {});
+  await waitFor(45000, 0);
+  return s;
+}
+
+const NET_FAIL = /ERR_(CONNECTION_(CLOSED|RESET|REFUSED|TIMED_OUT|FAILED)|NAME_NOT_RESOLVED|TIMED_OUT|ADDRESS_UNREACHABLE|INTERNET_DISCONNECTED|NETWORK_CHANGED|CERT_[A-Z_]+|SSL_[A-Z_]+|QUIC_PROTOCOL_ERROR|HTTP2_PROTOCOL_ERROR|EMPTY_RESPONSE|PROXY_[A-Z_]+|TUNNEL_CONNECTION_FAILED)/;
+
+async function unloadedVerdict(page, state, shotDir, load) {
+  const shot = await shotPage(page, state, shotDir, 'never-loaded');
+  const ours = [...state.consoleSeen.values()].filter((i) => i.kind === 'request' && !i.status && NET_FAIL.test(i.text)).map((i) => shorten(i.text, 140));
+  const stopped = state.blocked.map((b) => `${b.method} ${shorten(b.url, 110)} (stopped by Ungilt: it never sends requests that could change data)`);
+  const otherFails = [...state.consoleSeen.values()].filter((i) => i.kind === 'request' && !ours.includes(shorten(i.text, 140))).map((i) => shorten(i.text, 140));
+  const failed = [...new Set([...ours, ...stopped])].slice(0, 8);
+  if (failed.length) {
+    return {
+      kind: 'unreachable',
+      title: "Couldn't load from here",
+      detail: `After waiting up to 20 seconds, reloading once and waiting up to 45 more, the page still showed ${load.spinner ? 'only a loading spinner' : 'nothing'}. Requests failed or were stopped on this side, so the cause may be this computer's network or Ungilt's read-only rule, not the app. No grade.`,
+      failed,
+      shot,
+    };
+  }
+  return {
+    kind: 'stuck',
+    title: 'This app never finished loading',
+    detail: `After waiting up to 20 seconds, reloading once and waiting up to 45 more, the page still showed ${load.spinner ? 'only a loading spinner' : 'nothing'}, with no network trouble on this side. No grade.`,
+    failed: otherFails.slice(0, 8),
+    shot,
+  };
+}
+
+function notGraded(u) {
+  return { grade: null, score: null, karats: null, cappedBy: null, notGraded: u, checks: [], counts: {}, topFixes: [], findings: [] };
 }
 
 // Say plainly how much was seen, so a grade never looks wider than the check behind it.

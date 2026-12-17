@@ -40,7 +40,19 @@ server.registerTool(
     const out = outDir || fs.mkdtempSync(path.join(os.tmpdir(), `ungilt-${host}-`));
     try {
       const { report, files } = await ungilt(target, { out, name, maxPages });
-      const lines = [
+      const ng = report.notGraded;
+      const lines = ng
+        ? [
+            `Not graded: ${ng.title.toLowerCase()}.`,
+            ng.detail,
+            ...(ng.failed.length ? ['', 'Requests that failed or were stopped:', ...ng.failed.map((f) => `- ${f}`)] : []),
+            '',
+            `Screenshot: ${path.join(path.dirname(files.json), ng.shot || '')}`,
+            `Full report: ${files.markdown}`,
+            '',
+            'Checked with Ungilt · by 79 Elements (https://79elements.com)',
+          ]
+        : [
         `Grade: ${report.grade} (score ${report.score} of 100, ${report.karats} karats)${report.cappedBy ? `, capped at gilt by ${report.cappedBy}` : ''}`,
         '',
         ...report.checks.map((c) => `- ${c.label}: ${c.score}${c.findings ? ` (${c.findings} finding${c.findings === 1 ? '' : 's'})` : ''}`),

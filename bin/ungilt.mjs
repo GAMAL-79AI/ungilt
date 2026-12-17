@@ -73,6 +73,28 @@ opts.onProgress = json || quiet ? () => {} : (m) => console.log(dim('  · ' + m)
 
 try {
   const { report, files } = await ungilt(url, opts);
+  const ng = report.notGraded;
+  if (ng) {
+    // No grade is not a pass: exit 3 so CI notices.
+    if (json) console.log(JSON.stringify(report, null, 2));
+    else if (quiet) console.log(`not graded (${ng.title.toLowerCase()}) ${report.url}`);
+    else {
+      const rel = (p) => path.relative(process.cwd(), p) || p;
+      console.log('');
+      console.log(`  ${red(c('1', 'Not graded'))}   ${ng.title}`);
+      console.log(`\n  ${wrap(ng.detail, 76).join('\n  ')}`);
+      if (ng.failed.length) {
+        console.log('\n  Requests that failed or were stopped');
+        for (const f of ng.failed) console.log(dim(`  · ${f}`));
+      }
+      console.log('');
+      if (ng.shot) console.log(dim(`  Screenshot  ${rel(path.join(path.dirname(files.json), ng.shot))}`));
+      console.log(dim(`  Report      ${rel(files.markdown)}`));
+      if (opts.card !== false) console.log(dim(`  Card        ${rel(files.card)}`));
+      console.log(dim(`\n  Checked with Ungilt · by 79 Elements (https://79elements.com)\n`));
+    }
+    process.exit(3);
+  }
   if (json) console.log(JSON.stringify(report, null, 2));
   else if (quiet) console.log(`${report.grade} ${report.score}/100 ${report.url}`);
   else {

@@ -11,7 +11,7 @@ export { audit, toMarkdown, renderCard, cardHtml, CHECKS, GRADES, POINTS, grade,
 export async function ungilt(url, opts = {}) {
   const { report, outDir } = await audit(url, opts);
   // Keep only the screenshots a finding points to.
-  const used = new Set(report.findings.map((f) => f.shot).filter(Boolean));
+  const used = new Set([...report.findings.map((f) => f.shot), report.notGraded?.shot].filter(Boolean));
   const shotDir = path.join(outDir, 'shots');
   for (const f of fs.readdirSync(shotDir)) if (!used.has(`shots/${f}`)) fs.rmSync(path.join(shotDir, f));
   const files = {

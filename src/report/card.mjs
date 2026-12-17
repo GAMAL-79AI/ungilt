@@ -1,6 +1,8 @@
 // The share card: 1200×675, drawn as HTML and photographed by the same headless Chromium.
 // Idea: a jeweler's touchstone. Gold rubbed on black stone leaves a streak; each check is a streak,
 // as long as its score. The grade is a hallmark punched into the corner.
+import fs from 'node:fs';
+import path from 'node:path';
 import { chromium } from 'playwright';
 
 const METAL = {
@@ -15,7 +17,8 @@ const METAL = {
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const cut = (s, n) => (String(s).length > n ? String(s).slice(0, n - 1).trimEnd() + '…' : String(s));
 
-export function cardHtml(report) {
+export function cardHtml(report, shotDataUrl = null) {
+  if (report.notGraded) return notGradedHtml(report, shotDataUrl);
   const m = METAL[report.grade] || METAL.gilt;
   const isGilt = report.grade === 'gilt';
   const streaks = report.checks
@@ -97,13 +100,55 @@ export function cardHtml(report) {
 }
 
 export async function renderCard(report, outPath) {
+  let shot = null;
+  if (report.notGraded?.shot) {
+    try {
+      shot = 'data:image/png;base64,' + fs.readFileSync(path.join(path.dirname(outPath), report.notGraded.shot)).toString('base64');
+    } catch {}
+  }
   const browser = await chromium.launch();
   try {
     const page = await browser.newPage({ viewport: { width: 1200, height: 675 }, deviceScaleFactor: 1 });
-    await page.setContent(cardHtml(report), { waitUntil: 'load' });
+    await page.setContent(cardHtml(report, shot), { waitUntil: 'load' });
     await page.screenshot({ path: outPath, type: 'png' });
   } finally {
     await browser.close();
   }
   return outPath;
+}
+
+// No grade: an empty hallmark, never a karat. The right side shows what the page really showed.
+function notGradedHtml(report, shot) {
+  const ng = report.notGraded;
+  const fails = (ng.failed || []).slice(0, 3).map((f) => `<li>${esc(cut(f, 60))}</li>`).join('');
+  return `<!doctype html><html><head><meta charset="utf-8"><style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 1200px; height: 675px; }
+  body { font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif; color: #e9e4da; background: #2a2e33; position: relative; overflow: hidden; }
+  .stone { position: absolute; inset: 0; background: radial-gradient(120% 90% at 70% 40%, #363b41 0%, #2a2e33 55%, #22262a 100%); }
+  .left { position: absolute; left: 64px; top: 58px; bottom: 54px; width: 560px; display: flex; flex-direction: column; }
+  .mark { width: 300px; height: 176px; border-radius: 26px 26px 26px 26px / 40px 40px 40px 40px; display: grid; place-items: center;
+    border: 3px dashed #6d7378; color: #8d9398; }
+  .mark span { font-family: Georgia, "Times New Roman", serif; font-size: 46px; line-height: 1.05; text-align: center; }
+  .name { margin-top: 34px; font-family: Georgia, "Times New Roman", serif; font-size: 40px; line-height: 1.1; color: #f4efe6; overflow-wrap: anywhere; }
+  .verdict { margin-top: 12px; font-size: 26px; line-height: 1.3; color: #e6c27a; }
+  .why { margin-top: 10px; font-size: 18px; line-height: 1.4; color: #b5b0a6; max-width: 520px; }
+  ul { margin-top: 14px; list-style: none; font-family: Consolas, "Courier New", monospace; font-size: 14px; color: #9da3a8; }
+  li { margin-top: 4px; }
+  .by { margin-top: auto; font-size: 17px; color: #9da3a8; }
+  .by b { color: #e9e4da; font-weight: 600; }
+  .phone { position: absolute; right: 96px; top: 46px; width: 292px; height: 583px; border-radius: 30px; padding: 10px; background: #15181b;
+    box-shadow: 0 20px 50px rgba(0,0,0,.5); }
+  .phone img, .phone .none { width: 100%; height: 100%; border-radius: 22px; object-fit: cover; object-position: top; display: block; background: #3a3f45; }
+  </style></head><body><div class="stone"></div>
+  <div class="left">
+    <div class="mark"><span>Not<br>graded</span></div>
+    <div class="name">${esc(cut(report.name, 40))}</div>
+    <div class="verdict">${esc(ng.kind === 'unreachable' ? 'Couldn’t load from here.' : 'Never finished loading.')}</div>
+    <div class="why">${esc(ng.kind === 'unreachable' ? 'Requests failed or were stopped on this side, so there was nothing fair to grade.' : 'After a reload and more than a minute of waiting, the page showed no app.')}</div>
+    ${fails ? `<ul>${fails}</ul>` : ''}
+    <div class="by">Checked with <b>Ungilt</b> · by 79 Elements</div>
+  </div>
+  <div class="phone">${shot ? `<img src="${shot}" alt="">` : '<div class="none"></div>'}</div>
+  </body></html>`;
 }

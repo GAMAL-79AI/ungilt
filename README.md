@@ -80,6 +80,8 @@ In `./ungilt-report/` (change it with `--out`):
 --quiet               Print only the grade line
 ```
 
+If the app never shows anything, Ungilt doesn't grade it. It waits up to 20 seconds, reloads once and waits up to 45 more. If the page still shows only a spinner, the report says "Not graded", shows a screenshot of the page and lists any requests that failed, and Ungilt exits with code 3. A slow app that does show up is graded as usual, and so is a sign-in page.
+
 The first time, install the headless browser Ungilt uses: `npx playwright install chromium`.
 
 ## In Claude Code, Cursor or Claude Desktop

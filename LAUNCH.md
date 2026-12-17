@@ -76,12 +76,12 @@ Gold is element 79.
 
 github.com/GAMAL-79AI/ungilt · 79elements.com
 
-## Real numbers used above (from `npm test`, 16 Dec 2026)
+## Real numbers used above (from `npm test`, 17 Dec 2026)
 
 | Test app | Grade | Score | Pages | Taps | Findings |
 |---|---|---:|---:|---:|---|
 | `golden` (Slow Bread) | 24k | 100 | 4 | 8 | none |
 | `gilt-broken` (Habitly) | 14k | 68 | 3 | 7 | 4 dead controls, 1 broken link, 1 crash, 2 failed requests, 1 console error, sideways scrolling, content under the bottom bar, small text, small tap targets, 4 install findings, broken social image |
-| `gilt-members` (Stillwater) | gilt (capped by a paywall leak) | 51 | 3 | 4 | 6 paywall leaks (1 hidden in the page, 3 in the app's code, 2 in an API answer), 3 secret keys, 4 kinds of code text on screen, 5 basics, no service worker |
+| `gilt-members` (Stillwater) | gilt (capped by a paywall leak) | 51 | 3 | 4 | 8 paywall leaks (2 hidden in the page, 1 hidden paid recording, 3 in the app's code, 2 in an API answer), 3 secret keys, 4 kinds of code text on screen, 5 basics, no service worker |
 
 The secret keys in the test app are fake, put together by the test server at run time.

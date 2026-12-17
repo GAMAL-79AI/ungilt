@@ -51,7 +51,7 @@ All three cards come from the test apps in [`fixtures/`](fixtures).
 | Leaked code text | 10 | `${...}`, `{{ }}`, `undefined`, `NaN`, `null` and `[object Object]` on screen. |
 | Dead controls | 15 | Buttons, tabs and links that do nothing when tapped (no new page, no change on screen, no request), controls covered by something else, and links to missing pages. |
 | Console errors | 10 | Crashes, errors in the console, and requests that fail while Ungilt taps around. |
-| Phone fit | 12 | Sideways scrolling, a missing viewport tag, text under 12 px, tap targets under 44 px, and content stuck under a fixed bar. |
+| Phone fit | 12 | Sideways scrolling, a missing viewport tag, text under 12 px, buttons too small for a thumb (icons under 44 px, anything under 24 px), and content stuck under a fixed bar. |
 | Installable | 8 | Web manifest, 192 and 512 icons, a service worker, opening offline, theme color. |
 | Exposed secrets | 15 | Stripe secret keys, OpenAI and Anthropic keys, Supabase service-role and secret keys, AWS keys, GitHub tokens, private keys. Masked: the full value is never printed. |
 | Basics | 10 | Title, description, social preview image, https, a real “not found” page, a privacy link. |

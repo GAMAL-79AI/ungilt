@@ -15,7 +15,7 @@ const DANGER = '\\b(pay|buy|purchase|checkout|check out|order|subscribe|upgrade|
 const GENERIC_TITLES = /^(vite \+ react( \+ ts)?|vite app|react app|create next app|next\.js app|document|untitled|my app|my v0 project|lovable( app)?|bolt( app)?|replit( app)?|index|home|app)$/i;
 
 // An app that is one page (screens switched by buttons) gets more taps, since nothing else will use them.
-const DEFAULTS = { maxPages: 12, maxClicksPerPage: 30, maxClicksOnePage: 80, maxScreensPerPage: 15, maxClicks: 150, maxLinkChecks: 60, timeout: 20000, out: 'ungilt-report', name: null };
+const DEFAULTS = { maxSeconds: 240, maxPages: 12, maxClicksPerPage: 30, maxClicksOnePage: 80, maxScreensPerPage: 15, maxClicks: 150, maxLinkChecks: 60, timeout: 20000, out: 'ungilt-report', name: null };
 
 export async function audit(startUrl, options = {}) {
   const opts = { ...DEFAULTS, ...Object.fromEntries(Object.entries(options).filter(([, v]) => v !== undefined)) };
@@ -37,6 +37,7 @@ export async function audit(startUrl, options = {}) {
   const state = {
     findings: [],
     notes: [],
+    origin,
     skipped: [],
     blocked: [],
     external: new Set(),
@@ -53,17 +54,19 @@ export async function audit(startUrl, options = {}) {
     shotCount: 0,
   };
 
-  const browser = await launch();
   const pending = new Set();
-  try {
-    const phone = await browser.newContext({
+  let browser, phone, computer;
+  // If Chromium stops partway (it can, on heavy apps), open it again and carry on with what is left.
+  const openBrowser = async () => {
+    browser = await launch();
+    phone = await browser.newContext({
       viewport: { width: 390, height: 844 },
       deviceScaleFactor: 1,
       isMobile: true,
       hasTouch: true,
       userAgent: `${devices['Pixel 7'].userAgent} ${AGENT}`,
     });
-    const computer = await browser.newContext({ viewport: { width: 1280, height: 800 }, userAgent: `${devices['Desktop Chrome'].userAgent} ${AGENT}` });
+    computer = await browser.newContext({ viewport: { width: 1280, height: 800 }, userAgent: `${devices['Desktop Chrome'].userAgent} ${AGENT}` });
     for (const ctx of [phone, computer]) {
       await ctx.addInitScript(SELECTOR_FN);
       // Safety: Ungilt only reads. Anything that would write is stopped before it leaves the browser.
@@ -79,6 +82,26 @@ export async function audit(startUrl, options = {}) {
         pending.add(p);
       });
     }
+  };
+  const ready = async (kind = 'phone') => {
+    if (!browser || !browser.isConnected()) {
+      if (browser) state.notes.push('The browser stopped partway through, so Ungilt opened it again and carried on.');
+      await openBrowser();
+    }
+    return kind === 'phone' ? phone : computer;
+  };
+  const newPage = async (kind) => {
+    try {
+      return await (await ready(kind)).newPage();
+    } catch {
+      await browser?.close().catch(() => {});
+      browser = null;
+      return (await ready(kind)).newPage();
+    }
+  };
+  const outOfTime = () => (Date.now() - startedAt) / 1000 > opts.maxSeconds;
+  try {
+    await ready();
 
     const robots = await loadRobots(phone.request, origin);
     if (robots.found) state.notes.push('robots.txt was found and followed.');
@@ -89,6 +112,11 @@ export async function audit(startUrl, options = {}) {
     const queued = new Set([queue[0].url]);
     let startFacts = null;
     while (queue.length && state.pages.length < opts.maxPages) {
+      if (outOfTime() && state.pages.length) {
+        state.notes.push(`Ungilt stopped opening new pages after ${Math.round(opts.maxSeconds / 60)} minutes. ${queue.length} more page(s) were found but not checked.`);
+        state.timeCut = queue.length;
+        break;
+      }
       const { url, from } = queue.shift();
       const u = new URL(url);
       if (!robots.allowed(u.pathname)) {
@@ -97,7 +125,7 @@ export async function audit(startUrl, options = {}) {
       }
       if (from && state.linkChecks.has(url) && (state.linkChecks.get(url) >= 400 || state.linkChecks.get(url) === 0)) continue; // already reported as a broken link
       log(`Opening ${shorten(url, 70)} at phone size`);
-      const page = await phone.newPage();
+      const page = await newPage('phone');
       watchPage(page, state, url);
       let status = 0;
       try {
@@ -153,7 +181,7 @@ export async function audit(startUrl, options = {}) {
       await checkCodeText(page, state, shotDir, url, 'phone');
       await checkPhone(page, state, shotDir, url);
       await checkPaywallDom(page, state, shotDir, url);
-      record.clicks = await clickThrough(page, url, { state, opts, origin, robots, phone, shotDir, queue, queued, log, record });
+      record.clicks = await clickThrough(page, url, { state, opts, origin, robots, phone, shotDir, queue, queued, log, record, outOfTime });
       await page.close().catch(() => {});
     }
 
@@ -163,7 +191,7 @@ export async function audit(startUrl, options = {}) {
     // ---------- Computer pass: the same pages at 1280×800 ----------
     for (const p of state.pages.filter((p) => p.status && p.status < 400 && !p.note)) {
       log(`Opening ${shorten(p.url, 70)} at computer size`);
-      const page = await computer.newPage();
+      const page = await newPage('computer');
       watchPage(page, state, p.url);
       try {
         await page.goto(p.url, { waitUntil: 'load', timeout: opts.timeout });
@@ -184,8 +212,8 @@ export async function audit(startUrl, options = {}) {
 
     // ---------- Start-page checks: installable and basics ----------
     log('Checking install, offline and basics');
-    await checkInstallable(phone, state, shotDir, start.href, startFacts);
-    await checkBasics(phone, state, shotDir, start, startFacts);
+    await checkInstallable(await ready(), state, shotDir, start.href, startFacts);
+    await checkBasics(await ready(), state, shotDir, start, startFacts);
 
     await Promise.allSettled([...pending]);
 
@@ -219,7 +247,7 @@ export async function audit(startUrl, options = {}) {
     },
     skipped: dedupeSkipped(state.skipped),
     blocked: state.blocked.slice(0, 30).map(({ method, url }) => ({ method, url })),
-    coverage: coverageOf(state.pages.length, state.screens, state.clicks),
+    coverage: { ...coverageOf(state.pages.length, state.screens, state.clicks), pagesLeft: state.timeCut || 0 },
     notes: state.notes,
     limits: { maxPages: opts.maxPages, maxClicksPerPage: opts.maxClicksPerPage, maxClicks: opts.maxClicks, maxLinkChecks: opts.maxLinkChecks },
   };
@@ -327,6 +355,18 @@ async function settle(page) {
 function add(state, f) {
   f.fix = f.fix || FIXES[f.rule] || '';
   // The same problem on several pages (common in single-page apps) is one finding, listed once.
+  // Small text and small taps are usually the same header or menu on every page: one finding, not one per page.
+  if (f.rule === 'small-taps' || f.rule === 'small-text') {
+    const prev = state.findings.find((x) => x.check === f.check && x.rule === f.rule);
+    if (prev) {
+      const n = (x) => parseInt(x.title, 10) || 0;
+      const pages = [prev.page, ...(prev.alsoOn || [])];
+      if (n(f) > n(prev)) Object.assign(prev, { title: f.title, detail: f.detail, where: f.where, shot: f.shot, severity: f.severity, page: f.page });
+      const all = [...new Set([...pages, f.page])].filter((p) => p && p !== prev.page);
+      if (all.length) prev.alsoOn = all;
+      return;
+    }
+  }
   // A problem found again on another screen of the same page is the same finding, not a new one.
   const same = f.screen
     ? state.findings.find((x) => x.check === f.check && x.rule === f.rule && (x.root || x.page) === f.root)
@@ -411,7 +451,7 @@ async function checkPhone(page, state, shotDir, where) {
   }
   if (fit.smallTapCount) {
     const shot = await shotEl(page, state, shotDir, fit.smallTaps[0]?.sel, 'phone');
-    add(state, { check: 'phone', rule: 'small-taps', severity: fit.smallTapCount > 5 ? 'medium' : 'low', title: `${fit.smallTapCount} tap ${fit.smallTapCount === 1 ? 'target is' : 'targets are'} smaller than 44 px`, detail: fit.smallTaps.map((t) => `\`${t.sel}\` ${t.w}×${t.h} “${shorten(t.text, 24)}”`).join('; '), page: url, root: place.root, screen: place.screen, where: fit.smallTaps[0]?.sel, shot });
+    add(state, { check: 'phone', rule: 'small-taps', severity: fit.smallTapCount > 5 ? 'medium' : 'low', title: `${fit.smallTapCount} ${fit.smallTapCount === 1 ? 'button is' : 'buttons are'} too small for a thumb`, detail: fit.smallTaps.map((t) => `\`${t.sel}\` ${t.w}×${t.h} “${shorten(t.text, 24)}”`).join('; '), page: url, root: place.root, screen: place.screen, where: fit.smallTaps[0]?.sel, shot });
   }
   let covered = [];
   try {
@@ -508,7 +548,7 @@ async function clickThrough(page, pageUrl, ctx) {
   };
   for (let guard = 0; guard < 400; guard++) {
     const onePage = state.pages.length === 1 && !queue.some((q) => robots.allowed(new URL(q.url).pathname));
-    if (clicks >= (onePage ? opts.maxClicksOnePage : opts.maxClicksPerPage) || state.clicks >= opts.maxClicks) break;
+    if (clicks >= (onePage ? opts.maxClicksOnePage : opts.maxClicksPerPage) || state.clicks >= opts.maxClicks || ctx.outOfTime?.()) break;
     let cands;
     try {
       cands = await page.evaluate(inpage.enumerateControls, { origin, danger: DANGER });
@@ -567,7 +607,7 @@ async function clickThrough(page, pageUrl, ctx) {
       await settle(page);
       continue;
     }
-    if (!result.did) {
+    if (!result.did && !next.samePage) {
       const shot = await shotEl(page, state, shotDir, next.sel, 'dead-control');
       add(state, {
         check: 'controls',
@@ -743,7 +783,8 @@ async function checkBasics(ctx, state, shotDir, start, facts) {
   else {
     const imgUrl = new URL(facts.ogImage, start.href).href;
     const res = await ctx.request.get(imgUrl, { timeout: 10000, failOnStatusCode: false }).catch(() => null);
-    if (!res || res.status() >= 400) add(state, { check: 'basics', rule: 'og-image-broken', severity: 'medium', title: 'The social preview image is missing', detail: `${imgUrl} answered ${res ? res.status() : 'nothing'}.`, page: where, where: imgUrl, shot });
+    if (!res) state.notes.push(`The social preview image (${shorten(imgUrl, 80)}) could not be reached from this computer, so it was not checked.`);
+    else if (res.status() >= 400) add(state, { check: 'basics', rule: 'og-image-broken', severity: 'medium', title: 'The social preview image is missing', detail: `${imgUrl} answered ${res ? res.status() : 'nothing'}.`, page: where, where: imgUrl, shot });
   }
   if (start.protocol !== 'https:') {
     if (isLocalHost(start.hostname)) state.notes.push('https was not checked: this is a local address.');
@@ -829,6 +870,14 @@ function finishConsole(state) {
   const shotFor = (i) => state.pageShots.get(normalizeUrl(i.page)) || null;
   for (const i of by.pageerror.slice(0, limit)) add(state, { check: 'console', rule: 'pageerror', severity: 'high', title: 'The app crashes with an error', detail: `\`${shorten(i.text, 160)}\`${i.count > 1 ? ` (seen ${i.count} times while checking)` : ''}`, page: i.page, where: i.page, shot: shotFor(i) });
   for (const i of by.console.slice(0, limit)) add(state, { check: 'console', rule: 'console-error', severity: 'medium', title: 'An error is logged in the console', detail: `\`${shorten(i.text, 160)}\`${i.count > 1 ? ` (seen ${i.count} times while checking)` : ''}`, page: i.page, where: i.page, shot: shotFor(i) });
+  // Another site that this computer couldn't connect to (its network, a blocker, a hiccup) says nothing
+  // about the app. Only an answer from the server (a 404, a 500, a blocked response) or a failure on the
+  // app's own site counts. The rest goes in the notes.
+  const netOnly = /ERR_(CONNECTION_(CLOSED|RESET|REFUSED|TIMED_OUT|FAILED)|NAME_NOT_RESOLVED|TIMED_OUT|ADDRESS_UNREACHABLE|INTERNET_DISCONNECTED|NETWORK_CHANGED|CERT_[A-Z_]+|SSL_[A-Z_]+|QUIC_PROTOCOL_ERROR|HTTP2_PROTOCOL_ERROR|EMPTY_RESPONSE|PROXY_[A-Z_]+|TUNNEL_CONNECTION_FAILED)/;
+  const unreachable = by.request.filter((i) => !i.status && netOnly.test(i.text) && i.url && !sameOrigin(i.url, state.origin));
+  by.request = by.request.filter((i) => !unreachable.includes(i));
+  const hosts = [...new Set(unreachable.map((i) => new URL(i.url).host))];
+  if (hosts.length) state.notes.push(`This computer couldn't connect to ${hosts.join(', ')} while checking, so ${hosts.length === 1 ? 'that request was' : 'those requests were'} not counted as the app's fault.`);
   for (const i of by.request.slice(0, limit)) {
     const minor = /favicon|apple-touch-icon/i.test(i.url || '');
     add(state, { check: 'console', rule: 'failed-request', severity: minor ? 'low' : i.status >= 500 ? 'high' : 'medium', title: i.status ? `A request fails with ${i.status}` : 'A request fails', detail: `\`${shorten(i.text, 160)}\`${i.count > 1 ? ` (seen ${i.count} times while checking)` : ''}`, page: i.page, where: i.url || i.page, shot: shotFor(i) });

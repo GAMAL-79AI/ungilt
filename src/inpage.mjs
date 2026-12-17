@@ -66,7 +66,9 @@ export function enumerateControls(args) {
           item.kind = 'external';
           item.href = url.href;
         } else if (url.pathname === location.pathname && url.search === location.search) {
+          // A link to the page you are on (the logo on the home page): nothing to do is the right answer.
           item.kind = 'click';
+          item.samePage = true;
         } else if (el.hasAttribute('download')) {
           item.kind = 'skip';
           item.reason = 'downloads a file';
@@ -214,7 +216,9 @@ export function phoneFit() {
       const hasText = p && Array.from(p.childNodes).some((c) => c !== el && c.nodeType === 3 && c.textContent.trim().length > 1);
       if (hasText) continue;
     }
-    if (r.width < 44 || r.height < 44) taps.push({ sel: sel(el), w: Math.round(r.width), h: Math.round(r.height), text: (el.innerText || el.getAttribute('aria-label') || el.tagName.toLowerCase()).replace(/\s+/g, ' ').trim().slice(0, 30) });
+    // Too small for a thumb: under 24 px either way (the WCAG 2.2 minimum), or under 44 px both ways
+    // (a small icon). A wide text link 24-43 px tall is easy to hit, so it is not counted.
+    if (r.width < 24 || r.height < 24 || (r.width < 44 && r.height < 44)) taps.push({ sel: sel(el), w: Math.round(r.width), h: Math.round(r.height), text: (el.innerText || el.getAttribute('aria-label') || el.tagName.toLowerCase()).replace(/\s+/g, ' ').trim().slice(0, 30) });
   }
   res.smallTapCount = taps.length;
   res.smallTaps = taps.slice(0, 5);

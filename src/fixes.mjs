@@ -29,7 +29,7 @@ export const FIXES = {
   overflow: 'Something is wider than the phone. Give it max-width: 100%, let long words wrap, and put wide tables in a box with overflow-x: auto.',
   'overflow-computer': 'Something is wider than the window. Give it max-width: 100% or let it wrap.',
   'small-text': 'Make body text at least 16 px and small print at least 12 px, so it can be read on a phone without zooming.',
-  'small-taps': 'Make every button and icon at least 44×44 px (padding counts), so a thumb can hit it.',
+  'small-taps': 'Make icons and small buttons at least 44×44 px, and nothing tappable under 24 px in either direction (padding counts), so a thumb can hit it.',
   'under-bar': 'Add bottom padding to the page equal to the bar’s height (plus env(safe-area-inset-bottom)), so the last items can scroll clear of it.',
 
   'no-manifest': 'Add a web manifest (manifest.webmanifest) with name, short_name, icons (192 and 512), start_url, display: standalone and theme_color, and link it in the <head>.',
